@@ -1,0 +1,18 @@
+{
+  "writer": {
+    "request_skip": true,
+    "driver": "codex",
+    "roles": [
+      "write",
+      "plan"
+    ],
+    "tier": 4
+  },
+  "judge": {
+    "driver": "codex",
+    "roles": [
+      "review"
+    ],
+    "tier": 4
+  }
+}
