@@ -66,6 +66,17 @@ class Flow(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.go("open", id=self.ids[0])
 
+    def test_progress_and_changed_rows(self):
+        data = self.go("updates")
+        self.assertEqual(self.go("updates", since=data["cursor"])["rows"], [])
+        self.assertEqual(set(self.go("matches", q="财务 ALPHA")), set(self.ids))
+        self.a.write_text("edited")
+        self.go("scan")
+        p = self.go("status")["progress"]
+        self.assertEqual((p["files"], p["done"], p["total"]), (2, 1, 1))
+        delta = self.go("updates", since=data["cursor"])
+        self.assertEqual([r["name"] for r in delta["rows"]], ["a.txt"])
+
     def test_watch(self):
         import threading
         (self.root / "fresh").mkdir()

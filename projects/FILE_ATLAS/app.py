@@ -70,6 +70,9 @@ class Library:
         self.error = ""
         self.result = ""
         self.paused = False
+        self.cancel = threading.Event()
+        self.progress = {}
+        self.scanning = False
         self.receipts = {}
         self.stop = threading.Event()
         self.favorites = self.folder / "favorites.json"
@@ -78,7 +81,10 @@ class Library:
     def background(self, label, fn):
         if not self.lock.acquire(False):
             raise ValueError("正在执行其他任务，请稍后再试")
+        self.progress = {}
+        self.cancel.clear()
         self.busy = label
+        self.scanning = not fn
         self.error = ""
         if fn:
             self.result = ""
@@ -86,12 +92,23 @@ class Library:
             try:
                 if fn:
                     self.result = fn() or ""
-                result = self.index.scan()
+                self.scanning = True
+                self.busy = "扫描中" if fn else label
+                last_refresh = 0
+                def report(progress):
+                    nonlocal last_refresh
+                    self.progress = progress
+                    now = time.monotonic()
+                    if (progress["saved"] or progress["done"]) and now - last_refresh >= 4:
+                        self.version += 1
+                        last_refresh = now
+                result = self.index.scan(report, self.cancel)
                 if result.get("errors"):
                     self.error = "部分目录或文件无法读取：" + str(result["errors"])[:250]
             except Exception as exc:
                 self.error = str(exc)[:400]
             finally:
+                self.scanning = False
                 self.last = time.time()
                 self.version += 1
                 self.busy = ""
@@ -138,8 +155,23 @@ class Library:
         op = d["op"]
         db = self.index
         if op == "status":
-            return dict(busy=self.busy, last=self.last, version=self.version, error=self.error,
+            progress = self.progress.copy()
+            if progress:
+                now = progress.get("finished", time.monotonic())
+                progress.update(elapsed=int(now-progress["started"]), idle=int(now-progress["touched"]),
+                                seconds=round(now-progress.get("phase_start", now), 2))
+            return dict(scanning=self.scanning, stopping=self.cancel.is_set() and self.scanning,
+                        progress=progress, busy=self.busy, last=self.last, version=self.version, error=self.error,
                         result=self.result, paused=self.paused)
+        if op == "stop_scan":
+            if self.scanning:
+                self.paused = True
+                self.cancel.set()
+            return True
+        if op == "updates":
+            return dict(db.updates(float(d.get("since", 0))), roots=db.roots(), stars=list(self.stars))
+        if op == "matches":
+            return db.matches(d["q"])
         if op == "list":
             rows = db.search(d["q"]) if d.get("q") else db.files()
             return dict(rows=rows, roots=db.roots(), stars=list(self.stars))
@@ -205,6 +237,8 @@ class Library:
                 self.active(item)
                 if d.get("expected") is not None and d["expected"].get(str(item["id"])) != item["sha256"]:
                     raise ValueError("文件已变化，请重新预览")
+                if item["kind"] != "folder" and not item["sha256"] and method != "mark":
+                    raise ValueError("所选文件尚未完成校验，请继续扫描")
                 if item["kind"] == "folder" and method != "mark":
                     raise ValueError("仅可对文件执行此操作")
             def process():
@@ -227,7 +261,7 @@ def serve(lib, browser=True):
 
         def respond(self, data, mime="application/json", status=200):
             if not isinstance(data, bytes):
-                data = json.dumps(data).encode()
+                data = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf8", "backslashreplace")
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")

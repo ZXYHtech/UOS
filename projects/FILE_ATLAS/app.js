@@ -45,15 +45,33 @@ function toast(s){el('toast').textContent=s;el('toast').hidden=false;clearTimeou
 function fail(e){if(el('modal').open)el('error').textContent=e.message;else toast(e.message)}
 function dialog(title,html){el('error').textContent='';$('#modal h2').textContent=title;el('body').innerHTML=html;if(!el('modal').open)el('modal').showModal()}
 const closeModal=()=>el('modal').close();
+let cursor=0,refreshing=false;
+const inventory=new Map();
 async function refresh(){
  const n=++serial;
- const data=await api('list');
- const found=query?await api('list',{q:query}):null;
+ const legacy=status.progress===undefined;
+ const data=legacy?await api('list'):await api('updates',{since:cursor});
+ const found=!query?null:legacy?(await api('list',{q:query})).rows.map(x=>x.id):await api('matches',{q:query});
  const extra=view==='timeline'?await api('events',{offset:page*200}):view==='trash'?await api('trashlist'):null;
  if(n!==serial)return;
- all=data.rows;roots=data.roots.filter(r=>r.active);stars=data.stars;match=found?new Set(found.rows.map(x=>x.id)):null;
+ const active=data.roots.filter(r=>r.active);
+ const changed=JSON.stringify(active)!==JSON.stringify(roots);
+ roots=active;stars=data.stars;match=found?new Set(found):null;
+ if(data.rows.length||changed){
+  for(const row of data.rows)inventory.set(row.id,row);
+  cursor=data.cursor||0;
+  all=Array.from(inventory.values());
+  const hashes=new Map(),ids=new Set(roots.map(r=>r.id));
+  for(const x of all){
+   x.duplicate=false;
+   if(!ids.has(x.root_id)||!x.sha256||x.status==='missing')continue;
+   const other=hashes.get(x.sha256);
+   if(other&&other.path!==x.path)other.duplicate=x.duplicate=true;
+   else hashes.set(x.sha256,x)
+  }
+ }
  if(view==='timeline')events=extra;if(view==='trash')trash=extra;
- draw()
+ draw();return true
 }
 function setView(v,id=0,tag=''){
  if(v==='map')atlasMap.reset(tag);
@@ -100,7 +118,7 @@ function draw(){
  if(!roots.length)c.innerHTML=blank('folder','从一个目录开始','选择文件夹或本地磁盘，自动记录内容和变化。原文件保持原位。',btn('add',icon('plus')+'选择监测目录','','primary'));
  else if(!sliced.length)c.innerHTML=blank('search',status.busy?'正在建立索引…':'没有匹配的文件','可以切换分类、调整筛选，或等待下一次扫描。',btn('view','查看全部','all'));
  else {
- c.innerHTML='<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="detail" data-arg="'+x.id+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(x.status==='new'?'待处理':x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
+ c.innerHTML='<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="detail" data-arg="'+x.id+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(!x.sha256&&x.kind!=='folder'&&x.status==='new'?'待校验':x.status==='new'?'待处理':x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
  el('pagination').innerHTML='<span>共 '+showing.length+' 项</span>'+(pages>1?btn('prev','‹')+(page+1)+' / '+pages+btn('next','›'):'')
  }
  selection()
@@ -118,6 +136,7 @@ async function detail(id){
  dialog('文件详情','<div class="intro">'+badge(x)+'<strong>'+esc(x.name)+'</strong>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</div><p class="path">'+esc(x.path)+'</p><div>'+tags(x)+'</div><p>'+size(x.size)+'　·　发现于 '+date(x.first_seen)+'<br>最近修改 '+date(x.mtime)+'</p>'+
  (x.ai?'<p class="notice">'+esc(x.ai)+'。仅为线索，不能证明文件由 AI 生成。</p>':'')+
  (x.image?'<img alt="本地预览" src="'+x.image+'">':'')+
+ (!x.sha256&&x.kind!=='folder'&&x.status!=='missing'?'<p>已收录文件名，正文和校验值等待扫描。</p>':'')+
  (x.text?'<pre>'+esc(x.text)+'</pre>':'<p>'+esc(x.summary)+'</p>')+
  (copies.length?'<h3>内容相同的文件</h3>'+copies.map(y=>'<p class="path">'+esc(y.path)+'</p>').join('')+btn('duplicates','保留当前文件，预览去重',x.id):'')+
  '<div class="end">'+btn('copy','复制路径',x.id)+(x.status==='missing'?'':(x.kind==='folder'?'':btn('open','用默认应用打开',x.id))+btn('process','处理',x.id,'primary'))+'</div>');
@@ -144,8 +163,9 @@ async function execute(cmd,arg){
  if(cmd==='copy'){await navigator.clipboard.writeText((await api('detail',{id})).path);toast('路径已复制');closeModal()}
  if(cmd==='prev'||cmd==='next'){page+=cmd==='next'?1:-1;draw()}
  if(cmd==='scan'){await api('scan');toast('开始扫描')}
+ if(cmd==='stop_scan'){await api('stop_scan');toast('正在保存，已完成的内容下次会跳过')}
  if(cmd==='pause')await api('pause');
- if(cmd==='exit'){if(status.busy)throw Error('请等待当前操作完成');await api('exit');clearInterval(tick);document.body.innerHTML='<main><h1>文件图谱已退出，可关闭此页。</h1></main>';return}
+ if(cmd==='exit'){if(status.busy)throw Error('请先停止扫描或等待当前操作完成');await api('exit');clearInterval(tick);document.body.innerHTML='<main><h1>文件图谱已退出，可关闭此页。</h1></main>';return}
  if(cmd==='add')dialog('添加监测目录','<p>仅在本机建立索引。首次扫描会读取文件内容和校验值。请选择本地文件夹，避免网络盘和云同步占位文件。</p>'+field+'<div class="end">'+btn('close','取消')+btn('confirmAdd','添加并扫描','','primary')+'</div>');
  if(cmd==='pick'){const p=await api('pick');if(p&&el('path'))el('path').value=p}
  if(cmd==='confirmAdd'){await api('add',{path:el('path').value.trim()});closeModal();setView('all')}
@@ -173,13 +193,60 @@ document.addEventListener('change',e=>{
 let pending;
 el('q').oninput=e=>{clearTimeout(pending);if(view==='map'){atlasMap.search(e.target.value);return}query=e.target.value.trim();page=0;pending=setTimeout(()=>refresh().catch(fail),240)};
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();el('q').focus()}};
-async function poll(){
- status=await api('status');
- el('stat').textContent=status.busy||((status.paused?'自动扫描已暂停':'每 45 秒监测')+(status.last?'　·　上次扫描 '+clock(status.last):''));
- el('pause').innerHTML=icon(status.paused?'play':'pause')+(status.paused?'恢复监测':'暂停监测');
- el('message').textContent=[status.result,status.error].filter(Boolean).join('  ');
- el('scan').classList.toggle('spin',!!status.busy);
- if(version!==status.version){await refresh();version=status.version}
+function duration(sec){
+ sec=Math.max(0,Math.round(sec));
+ return (sec>=3600?Math.floor(sec/3600)+' 小时 ':'')+(sec>=60?Math.floor(sec%3600/60)+' 分 ':'')+sec%60+' 秒'
 }
-const tick=setInterval(()=>poll().catch(()=>el('stat').textContent='本机服务未连接'),2200);
+function showProgress(){
+ const p=status.progress;
+ const active=status.scanning;
+ const box=el('progress');
+ box.hidden=!p?.phase||(!active&&p.phase!=='已停止');
+ if(box.hidden)return;
+ const count=n=>n.toLocaleString();
+ const pct=p.total?Math.floor(100*p.done/p.total):null;
+ el('phase').textContent=status.stopping?'停止中，正在保存…':p.phase+(pct!==null?' · '+pct+'%':'');
+ const speed=p.total?p.done/p.seconds:p.files/p.elapsed;
+ let rate='已用 '+duration(p.elapsed);
+ if(active&&Number.isFinite(speed)&&speed>0)rate+='　'+(speed<1?speed.toFixed(2):Math.round(speed))+' 文件/秒（平均）';
+ el('rate').textContent=rate;
+ el('stopScan').hidden=!active;
+ el('stopScan').disabled=status.stopping;
+ const meter=el('meter');
+ if(p.total){meter.max=p.total;meter.value=p.done}else meter.removeAttribute('value');
+ meter.hidden=!active;
+ const fields=['已发现 '+count(p.files)+' 个文件',count(p.folders)+' 个目录'];
+ if(p.total)fields.push('本轮内容检查 '+count(p.done)+' / '+count(p.total),'剩余 '+count(p.total-p.done));
+ else fields.push('本轮已写入 '+count(p.saved)+' 项');
+ if(p.reused)fields.push('复用图片 '+count(p.reused)+' 次');
+ if(p.errors)fields.push('异常 '+count(p.errors)+' 项');
+ if(!active)fields.push('点击“立即扫描”接着处理，自动监测已暂停');
+ el('numbers').textContent=fields.join('　·　');
+ const slow=active&&p.idle>=10;
+ el('where').classList.toggle('slow',slow);
+ el('where').textContent=(slow?'已 '+duration(p.idle)+' 没有新进展 · ':'')+
+  (active?'当前位置　':'停止位置　')+p.path+(p.size>1048576?'　'+size(p.read)+' / '+size(p.size):'');
+}
+let polling=false;
+async function poll(){
+ if(polling)return;
+ polling=true;
+ try{
+  status=await api('status');
+  const p=status.progress;
+  el('stat').textContent=status.busy||((status.paused?'自动扫描已暂停':'每 45 秒监测')+(status.last?'　·　上次扫描 '+clock(status.last):'')+
+   (p?.phase==='扫描完成'?'　·　'+p.files.toLocaleString()+' 个文件，耗时 '+duration(p.elapsed):''));
+  el('pause').innerHTML=icon(status.paused?'play':'pause')+(status.paused?'恢复监测':'暂停监测');
+  el('message').textContent=[status.progress===undefined?'当前为旧版服务。请等本轮扫描完成后退出应用，再启动新版查看实时进度。':'',status.result,status.error].filter(Boolean).join('  ');
+  el('scan').classList.toggle('spin',!!status.busy);
+  el('scan').disabled=!!status.busy;
+  showProgress();
+  if(version!==status.version&&!refreshing){
+   const requested=status.version;
+   refreshing=true;
+   refresh().then(ok=>{if(ok)version=requested}).catch(fail).finally(()=>refreshing=false)
+  }
+ }finally{polling=false}
+}
+const tick=setInterval(()=>poll().catch(()=>el('stat').textContent='本机服务未连接'),1000);
 poll().catch(fail)

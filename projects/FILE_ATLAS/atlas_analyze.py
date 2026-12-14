@@ -1,6 +1,9 @@
 """Bounded, offline inspection of local files. No file contents are executed."""
 from pathlib import Path
 import re
+import select
+from contextlib import contextmanager
+import threading
 import json
 import shutil
 import subprocess
@@ -94,10 +97,18 @@ def _office(path):
         pass
     return ' '.join(parts)[:LIMIT]
 
-def analyze(path: Path) -> dict:
+BY_EXT = {ext: k for k, extensions in EXTENSIONS.items() for ext in extensions.split()}
+
+
+def quick_tags(path):
+    kind = BY_EXT.get(path.suffix.lower(), 'other')
+    return {'kind': kind, 'tags': [NAMES[kind], *content_tags(path, '')]}
+
+
+def analyze(path: Path, *, image_cache=None, digest=None) -> dict:
     path = Path(path)
     suffix = path.suffix.lower()
-    kind = next((k for k, extensions in EXTENSIONS.items() if suffix in extensions.split()), 'other')
+    kind = BY_EXT.get(suffix, 'other')
     tags = [NAMES[kind]]
     text = ''
     evidence = ''
@@ -125,29 +136,16 @@ def analyze(path: Path) -> dict:
                             break
             except (ImportError, OSError, ValueError):
                 pass
-            helper = Path(__file__).with_name('Vision.swift')
-            binary = helper.with_name('AtlasVision')
-            if sys.platform == 'darwin' and ((binary.is_file() and binary.stat().st_mode & 0o111) or (helper.exists() and shutil.which('swift'))):
-                command = [str(binary)] if binary.is_file() and binary.stat().st_mode & 0o111 else ['swift', str(helper)]
-                try:
-                    vision = json.loads(_run(command + [str(path)]))
-                    text = vision.get('text', '')[:LIMIT]
-                    for label in vision.get('labels', []):
-                        for word, chinese in VISUAL.items():
-                            if re.search(r'(?i)\b' + word + r'\b', label) and chinese not in tags:
-                                tags.append(chinese)
-                    if vision.get('labels'):
-                        text += '\n' + ' '.join(vision['labels'])
-                    if vision.get('text', '').strip():
-                        tags.append('含文字')
-                except (ValueError, TypeError, AttributeError):
-                    pass
-            elif shutil.which('tesseract'):
-                langs = _run(['tesseract', '--list-langs']).splitlines()
-                selected = [lang for lang in ('chi_sim', 'eng') if lang in langs]
-                text = _run(['tesseract', str(path), 'stdout'] + (['-l', '+'.join(selected)] if selected else []))
-                if text.strip():
-                    tags.append('含文字')
+            # Cache content only. Name-based evidence and topics remain per file.
+            if image_cache is not None and digest and digest in image_cache:
+                text, visual = image_cache[digest]
+            else:
+                text, visual = _recognize(path)
+                if image_cache is not None and digest and (text or visual):
+                    if len(image_cache) >= 8192:
+                        image_cache.pop(next(iter(image_cache)))
+                    image_cache[digest] = (text, visual)
+            tags.extend(visual)
     except (OSError, ValueError):
         pass
     if not evidence:
@@ -161,3 +159,80 @@ def analyze(path: Path) -> dict:
         snippet = ' '.join(text.split())[:100]
         summary += '；' + snippet
     return {'kind': kind, 'tags': tags, 'ai': evidence, 'summary': summary, 'text': text[:LIMIT]}
+
+
+_session = threading.local()
+
+
+@contextmanager
+def image_session():
+    binary = Path(__file__).with_name('AtlasVision')
+    _session.enabled = sys.platform == 'darwin' and binary.is_file()
+    try:
+        yield
+    finally:
+        _session.enabled = False
+        _close_vision()
+
+
+def _close_vision():
+    proc = getattr(_session, 'proc', None)
+    if proc is not None:
+        _session.proc = None
+        proc.stdin.close()
+        try:
+            proc.wait(timeout=.5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+
+
+def _vision(command, path):
+    if getattr(_session, 'enabled', False) and len(command) == 1:
+        try:
+            if getattr(_session, 'proc', None) is None:
+                _session.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                 stderr=subprocess.DEVNULL)
+            proc = _session.proc
+            proc.stdin.write((json.dumps(str(path)) + '\n').encode())
+            proc.stdin.flush()
+            if not select.select([proc.stdout], [], [], 15)[0]:
+                _close_vision()
+                return {}
+            data = proc.stdout.readline()
+            if data:
+                return json.loads(data)
+        except (OSError, ValueError):
+            pass
+        _close_vision()
+        _session.enabled = False  # Older helpers only support one file per process.
+    return json.loads(_run(command + [str(path)]))
+
+
+def _recognize(path):
+    text, tags = '', []
+    helper = Path(__file__).with_name('Vision.swift')
+    binary = helper.with_name('AtlasVision')
+    if sys.platform == 'darwin' and ((binary.is_file() and binary.stat().st_mode & 0o111) or (helper.exists() and shutil.which('swift'))):
+        command = [str(binary)] if binary.is_file() and binary.stat().st_mode & 0o111 else ['swift', str(helper)]
+        try:
+            vision = _vision(command, path)
+            text = vision.get('text', '')[:LIMIT]
+            for label in vision.get('labels', []):
+                for word, chinese in VISUAL.items():
+                    if re.search(r'(?i)\b' + word + r'\b', label) and chinese not in tags:
+                        tags.append(chinese)
+            if vision.get('labels'):
+                text += '\n' + ' '.join(vision['labels'])
+            if vision.get('text', '').strip():
+                tags.append('含文字')
+        except (ValueError, TypeError, AttributeError):
+            pass
+    elif shutil.which('tesseract'):
+        langs = _run(['tesseract', '--list-langs']).splitlines()
+        selected = [lang for lang in ('chi_sim', 'eng') if lang in langs]
+        text = _run(['tesseract', str(path), 'stdout'] + (['-l', '+'.join(selected)] if selected else []))
+        if text.strip():
+            tags.append('含文字')
+    return text, tags

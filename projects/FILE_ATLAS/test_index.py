@@ -154,6 +154,48 @@ class IndexTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.index.add_root(self.root / "folder-link")
 
+    def test_resume_partial_scan_and_delta(self):
+        for n in range(8):
+            self.write(f"{n}.txt", "材料")
+        stop = threading.Event()
+        records = []
+        def report(p):
+            records.append(p)
+            if p["done"] >= 3:
+                stop.set()
+        self.assertTrue(self.index.scan(report, stop)["stopped"])
+        delta = self.index.updates(0)
+        completed = sum(bool(x["sha256"]) for x in delta["rows"])
+        self.assertEqual(completed, 3)
+        self.assertEqual(records[-1]["total"], 8)
+        self.assertEqual(records[-1]["phase"], "已停止")
+        self.assertTrue(records[-1]["path"].endswith(".txt"))
+        reopened = Index(self.database)
+        with patch.object(atlas_index, "analyze", wraps=fake_analyze) as analyzer:
+            reopened.scan()
+            self.assertEqual(analyzer.call_count, 5)
+        self.assertEqual(len(reopened.events()), 8)
+        self.assertEqual(len(reopened.updates(delta["cursor"])["rows"]), 5)
+        self.assertTrue(all(r["sha256"] for r in reopened.files()))
+
+    def test_cancel_listing_preserves_unvisited_paths(self):
+        self.write("one/a.txt", "abc")
+        self.write("two/b.txt", "def")
+        self.index.scan()
+        stop = threading.Event()
+        self.index.scan(lambda p: stop.set() if p["path"].endswith(("one", "two")) else None, stop)
+        self.assertEqual(len(self.index.files()), 4)
+        self.assertFalse(any(x["status"] == "missing" for x in self.index.files()))
+
+    def test_image_reuse_preserves_filename_evidence(self):
+        self.write("ChatGPT_Image_a.png", "same")
+        self.write("other.png", "same")
+        with patch("atlas_analyze._recognize", return_value=("样本", ["含文字"])) as recognize:
+            self.index.scan()
+            self.assertEqual(recognize.call_count, 1)
+            self.assertEqual(len(self.index.search("样本")), 2)
+            self.assertEqual(sum(bool(r["ai"]) for r in self.index.files()), 1)
+
     def test_inventory_reads_while_analysis_is_in_progress(self):
         path = self.write("pending.txt", "ready")
         started, proceed = threading.Event(), threading.Event()
@@ -168,7 +210,10 @@ class IndexTests(unittest.TestCase):
             scan = executor.submit(self.index.scan)
             try:
                 self.assertTrue(started.wait(5))
-                self.assertEqual(executor.submit(self.index.files).result(2), [])
+                pending, = executor.submit(self.index.files).result(2)
+                self.assertEqual(pending["path"], str(path))
+                self.assertEqual(pending["size"], 5)
+                self.assertEqual(pending["sha256"], "")
             finally:
                 proceed.set()
             self.assertEqual(scan.result(5)["new"], 1)

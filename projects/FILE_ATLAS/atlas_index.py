@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from atlas_analyze import analyze, content_tags
+from atlas_analyze import analyze, content_tags, quick_tags, BY_EXT, image_session
 
 
 _KINDS = {"folder", "image", "code", "document", "archive", "audio", "video", "other"}
@@ -69,6 +69,7 @@ class Index:
                 );
                 CREATE INDEX IF NOT EXISTS files_sha256 ON files (sha256)
                     WHERE sha256 != '' AND status != 'missing';
+                CREATE INDEX IF NOT EXISTS files_updated ON files(updated);
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY,
                     time REAL NOT NULL,
@@ -120,25 +121,72 @@ class Index:
             rows = db.execute("SELECT id, path, active FROM roots ORDER BY id").fetchall()
         return [dict(row, active=bool(row["active"])) for row in rows]
 
-    def scan(self):
+    def scan(self, report=None, cancel=None):
         result = {"scanned": 0, "new": 0, "changed": 0, "restored": 0,
-                  "missing": 0, "unchanged": 0, "errors": []}
-        with self._scan_lock:
+                  "missing": 0, "unchanged": 0, "errors": [], "stopped": False}
+        cancel = cancel or threading.Event()
+        started = time.monotonic()
+        progress = dict(phase="读取目录", path="", files=0, folders=0, done=0,
+                        total=0, saved=0, reused=0, errors=0, started=started,
+                        read=0, size=0, touched=started)
+        def notify(phase=None, path=None, **kwargs):
+            if phase:
+                progress.update(phase=phase, read=0, size=0)
+            if path is not None:
+                progress["path"] = str(path)
+            progress.update(kwargs, touched=time.monotonic(), errors=len(result["errors"]))
+            if report:
+                report(progress.copy())
+
+        with self._scan_lock, image_session():
+            queue = []
             for root in self.roots():
-                if root["active"]:
-                    self._scan_root(root, result)
+                if root["active"] and not cancel.is_set():
+                    notify("读取目录", root["path"])
+                    self._scan_root(root, result, queue, progress, notify, cancel)
+            if queue and not cancel.is_set():
+                # Leave expensive images and large binaries until after ordinary documents.
+                queue.sort(key=lambda row: (row[3] == "image", row[4] > 32*1024*1024))
+                notify("内容索引", queue[0][1], total=len(queue), phase_start=time.monotonic())
+                self._enrich(queue, result, progress, notify, cancel)
+            result["stopped"] = cancel.is_set()
+            notify("已停止" if result["stopped"] else "扫描完成", finished=time.monotonic())
         return result
 
-    def _scan_root(self, root, result):
+    def _scan_root(self, root, result, queue, progress, notify, cancel):
         root_id, root_path = root["id"], Path(root["path"])
         with self._connect() as db:
             previous = {
-                Path(row["path"]): (row["signature"], row["status"])
-                for row in db.execute("SELECT path, signature, status FROM files WHERE root_id = ?",
-                                      (root_id,))
+                Path(row["path"]): (row["signature"], row["status"], row["pending"])
+                for row in db.execute("SELECT path, signature, status, kind!='folder' AND sha256='' AS pending "
+                                      "FROM files WHERE root_id = ?", (root_id,))
             }
-        seen, failed = set(), set()
-        changes = {}
+        seen, failed, changes = set(), set(), {}
+        last_save = time.monotonic()
+
+        def flush():
+            nonlocal last_save
+            if changes:
+                self._commit_scan(root_id, {}, set(), set(), changes, result)
+                changes.clear()
+                last_save = time.monotonic()
+                notify(saved=result["new"] + result["changed"] + result["restored"])
+
+        def collect(path, info, folder=False):
+            seen.add(path)
+            signature = _signature(info)
+            old, status, unfinished = previous.get(path, (None, None, False))
+            progress["folders" if folder else "files"] += 1
+            if old != signature:
+                basic = {"kind": "folder"} if folder else quick_tags(path)
+                changes[path] = _file_metadata(path, info, signature, basic)
+                if old is not None:
+                    previous.pop(path)
+                if len(changes) >= 256 or time.monotonic() - last_save > .6:
+                    flush()
+            if not folder and (old != signature or unfinished):
+                queue.append((root_id, path, signature, BY_EXT.get(path.suffix.lower()), info.st_size))
+
         try:
             if root_path.resolve(strict=True) != root_path:
                 raise OSError("directory path now contains a symbolic link")
@@ -146,8 +194,9 @@ class Index:
             result["errors"].append(f"{root_path}: {error}")
             return
         pending = [] if _is_excluded(root_path) else [root_path]
-        while pending:
+        while pending and not cancel.is_set():
             folder = pending.pop()
+            notify("读取目录", folder)
             try:
                 info = folder.lstat()
                 if _is_link(info) or not stat.S_ISDIR(info.st_mode):
@@ -161,35 +210,80 @@ class Index:
             if any(entry.name == ".atlas-output" for entry in entries):
                 continue
             if folder != root_path:
-                seen.add(folder)
-                signature = _signature(info)
-                if previous.get(folder, (None,))[0] != signature:
-                    changes[folder] = _file_metadata(folder, info, signature, {"kind": "folder"})
-            for entry in entries:
+                collect(folder, info, True)
+            for i, entry in enumerate(entries):
+                if cancel.is_set():
+                    break
+                if i % 128 == 0:
+                    notify(path=entry.path)
                 path = Path(entry.path)
                 if entry.name in _EXCLUDED_DIRS or path in self._database_files:
                     continue
                 try:
                     path.as_posix().encode("utf-8")
-                    # DirEntry.stat omits file identities on Windows.
                     info = path.lstat()
-                    if _is_link(info):
-                        continue
-                    if stat.S_ISDIR(info.st_mode):
-                        pending.append(path)
-                    elif stat.S_ISREG(info.st_mode):
-                        seen.add(path)
-                        signature = _signature(info)
-                        if previous.get(path, (None,))[0] != signature:
-                            digest = _digest(path, info, signature)
-                            analysis = analyze(path)
-                            if _signature(path.lstat()) != signature:
-                                raise OSError("file changed during analysis")
-                            changes[path] = _file_metadata(path, info, signature, analysis, digest)
-                except Exception as error:
+                except (OSError, UnicodeError) as error:
                     failed.add(path)
                     result["errors"].append(f"{path}: {error}")
-        self._commit_scan(root_id, previous, seen, failed, changes, result)
+                    continue
+                if _is_link(info):
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                elif stat.S_ISREG(info.st_mode):
+                    collect(path, info)
+        flush()
+        # Never infer deletions from a partial traversal.
+        if not cancel.is_set():
+            notify("核对目录", root_path)
+            self._commit_scan(root_id, previous, seen, failed, {}, result)
+
+    def _enrich(self, queue, result, progress, notify, cancel):
+        cache, batch = {}, []
+        last_save = time.monotonic()
+        def flush():
+            nonlocal last_save
+            if not batch:
+                return
+            with self._connect() as db:
+                now = time.time()
+                db.executemany("""
+                    UPDATE files SET tags=:tags, ai=:ai, sha256=:sha256, summary=:summary,
+                        text=:text, updated=:now
+                    WHERE root_id=:root_id AND path=:path AND signature=:signature AND status!='missing'
+                    AND root_id IN (SELECT id FROM roots WHERE active=1)
+                """, (dict(item, now=now) for item in batch))
+            batch.clear()
+            last_save = time.monotonic()
+
+        for root_id, path, signature, kind, size in queue:
+            if cancel.is_set():
+                break
+            notify("计算校验值", path, size=size)
+            try:
+                info = path.lstat()
+                if _signature(info) != signature or _is_link(info) or path.resolve(strict=True) != path:
+                    raise OSError("文件已变化，等待下次扫描")
+                digest = _digest(path, info, signature, cancel, notify)
+                if cancel.is_set():
+                    break
+                if kind == "image":
+                    hit = digest in cache
+                    notify("复用图片结果" if hit else "图片识别", reused=progress["reused"]+int(hit))
+                    analysis = analyze(path, image_cache=cache, digest=digest)
+                else:
+                    notify("提取内容")
+                    analysis = analyze(path)
+                if _signature(path.lstat()) != signature:
+                    raise OSError("文件已变化，等待下次扫描")
+                batch.append(dict(_file_metadata(path, info, signature, analysis, digest), root_id=root_id))
+            except Exception as error:
+                result["errors"].append(f"{path}: {error}")
+            progress["done"] += 1
+            if len(batch) >= 128 or time.monotonic() - last_save > 1:
+                flush()
+                notify()
+        flush()
 
     def _commit_scan(self, root_id, previous, seen, failed, changes, result):
         now = time.time()
@@ -223,7 +317,7 @@ class Index:
                     continue
                 self._record_event(db, file_id, action, now)
                 result[action] += 1
-            for path, (_, status) in previous.items():
+            for path, (_, status, _) in previous.items():
                 if path in failed or path in changes:
                     continue
                 if path in seen:
@@ -242,6 +336,15 @@ class Index:
             self._record_event(db, row["id"], action, now)
             result[action] += 1
 
+    def updates(self, since):
+        # Use the same SQLite snapshot for the cursor and changed rows.
+        with self._connect() as db:
+            db.execute("BEGIN")
+            cursor = db.execute("SELECT max(updated) FROM files").fetchone()[0] or 0
+            rows = db.execute("""SELECT id,root_id,path,name,kind,size,mtime,first_seen,updated,
+                                 tags,ai,sha256,status FROM files WHERE updated > ?""", (since,))
+            return {"cursor": cursor, "rows": [dict(row, tags=json.loads(row["tags"])) for row in rows]}
+
     def files(self):
         with self._connect() as db:
             rows = db.execute(
@@ -257,6 +360,26 @@ class Index:
                 "WHERE f.id = ?", (file_id,)
             ).fetchone()
         return _file_dict(row) if row is not None else None
+
+    def matches(self, q):
+        # Match in SQLite without loading every document or grouping all hashes in Python.
+        terms = q.split()
+        if any(not term.isascii() and term.lower() != term.upper() for term in terms):
+            return [r["id"] for r in self.search(q)]
+        if not terms:
+            return []
+        with self._connect() as db:
+            params = []
+            filters = []
+            for term in terms:
+                if term.isascii():
+                    expr = "instr(lower(path||char(10)||kind||char(10)||ai||char(10)||summary||char(10)||tags||char(10)||text), ?)"
+                else:
+                    expr = "instr(path||char(10)||kind||char(10)||ai||char(10)||summary||char(10)||tags||char(10)||text, ?)"
+                filters.append(expr)
+                params.append(term.lower() if term.isascii() else term)
+            return [row[0] for row in db.execute(
+                "SELECT id FROM files WHERE status!='missing' AND " + " AND ".join(filters), params)]
 
     def search(self, q):
         terms = q.casefold().split()
@@ -318,7 +441,7 @@ def _is_excluded(path):
                for folder in (path, *path.parents))
 
 
-def _digest(path, info, signature):
+def _digest(path, info, signature, cancel, notify):
     flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |
              getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     digest = hashlib.sha256()
@@ -328,7 +451,11 @@ def _digest(path, info, signature):
         if not stat.S_ISREG(opened.st_mode) or not same_file:
             raise OSError("file changed before hashing")
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            if cancel.is_set():
+                return ""
             digest.update(chunk)
+            if info.st_size > 1048576:
+                notify(read=source.tell())
     if _signature(path.lstat()) != signature:
         raise OSError("file changed during hashing")
     return digest.hexdigest()
@@ -338,7 +465,7 @@ def _file_metadata(path, info, signature, analysis, digest=""):
     kind = analysis.get("kind", "other")
     return {
         "path": str(path), "name": path.name, "kind": kind if kind in _KINDS else "other",
-        "size": info.st_size if digest else 0, "mtime": info.st_mtime, "signature": signature,
+        "size": 0 if kind == "folder" else info.st_size, "mtime": info.st_mtime, "signature": signature,
         "tags": json.dumps(analysis.get("tags", []), ensure_ascii=False),
         "ai": analysis.get("ai", ""), "sha256": digest,
         "summary": analysis.get("summary", ""), "text": analysis.get("text", ""),

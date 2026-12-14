@@ -5,7 +5,7 @@
     {
       "check": "unittest",
       "passed": true,
-      "tests": 25
+      "tests": 29
     },
     {
       "check": "app.js",
@@ -19,24 +19,26 @@
   "passed": true,
   "sha256": {
     "FileAtlas.bat": "9da64b7a3eff8498183a83b1e9de46b1629676618ebe39c5a36683121c11c88a",
-    "Vision.swift": "936c4bc799cbe7982be2d8eb0fdeae74ab521eb183f0e5d288b64d26f491d3ee",
-    "app.js": "51c48b086b41ed8ddcfd894bf0a4b89a773c66511c2c8b18721160cd1210d7be",
-    "app.py": "adf6f6abe939b701fd4af05cbd2173b08445d3f19eab61c8e5db9eb0d7677ae4",
+    "Vision.swift": "ad5fa195ce8b0b0081296ec92cb358f4330f508a28a76548021a914c5823c0cd",
+    "app.js": "ec9c9a2c70e6ce7311277d28e3b668464502591bae1c29f885122ed738b49e30",
+    "app.py": "caf6bbf2510ee85540def62a97099e65b7f2ba0940c71e1813240eaa9274923a",
     "atlas_actions.py": "b08c4bb560562d58675555e249fbcd415065e7b0f4f776c6361ba92899c6a272",
-    "atlas_analyze.py": "94e0b6d3b7504b72277d93b282a08f03c3bf89b6a866d165be4d2eb06f45a781",
-    "atlas_index.py": "29fac009f633dd4af1ac269f5d4ab6ff4676270653564e46313b0e685e5b42aa",
-    "index.html": "6ec4f2d3091b8f0fbbb70b5348efd04da349c20bfb8f975a97348fc66402d337",
+    "atlas_analyze.py": "716bdc249ba5c087723c6b35542215c758f3163416c56d816b166abb3f11a077",
+    "atlas_index.py": "b78e9e057a758682fcf320a92db48308e92ff5749f12c8bd89c329f9f7b42475",
+    "index.html": "e31672f376afc90e5aca304e80a8cdbaffc891c7b225e42360d22c1ce9aa7e9b",
     "map.css": "5f89f3ba5dd9261574c4f5f09d1138c78b840034d905f2a45f4f8ba9990622ec",
     "map.js": "27cc2c4e0c6a149e991f39d314bcbbdeae69c11d0b88f920614c18589cb14d18",
+    "monitor.py": "c549571ce5fb2c271f934933e100238d57708ffb0b619096e85849776ad0317f",
     "start.sh": "c0a36e19eaab229f8fb2a1902bacd9666fcbbe9edfbe808f3ff1c38894430b55",
-    "style.css": "07a4261f52ceabc88f4e991d88e970cda91c6a71c11d9d6178e83fbd2a357902",
+    "style.css": "12b2349cc4e57efad9f8bec2d13ec9665f26254cefad6395bcd729157b08509f",
     "test_actions.py": "6a8ff1453252727020b0b249afed3f683c3cb48f29fa6ec5b3a75834bb1ff13e",
     "test_analyze.py": "136efc1679dcaefa7df4072aee0c18cbdf0baf0ed02ae11202a3c93754e210a8",
-    "test_app.py": "f253f4c1864cf28f5af002c137f9de855dc73979ba2f2a1aabf948eb9fcbad50",
-    "test_index.py": "c4d5aff0f4c5fa4ac745b28554d272942fd89fca3ba4f65a52dcc66912d52fe7",
-    "启动文件图谱.command": "c0a36e19eaab229f8fb2a1902bacd9666fcbbe9edfbe808f3ff1c38894430b55"
+    "test_app.py": "1a131132eecde45e02031f0e8b3d20891dd291c28a1fc25862acf8dfd101e413",
+    "test_index.py": "e86a9e793befd10e209e057beb443339b8771fa7ee446d956266a4a82ab7732f",
+    "启动文件图谱.command": "c0a36e19eaab229f8fb2a1902bacd9666fcbbe9edfbe808f3ff1c38894430b55",
+    "查看当前索引.command": "e1f629cd8a48e2e72cf452f18bca9a5e99fa008d027f5d5ec363ff0f717e7ff4"
   },
-  "elapsed": 2.5,
+  "elapsed": 2.8,
   "verification_model_calls": 0,
   "verification_tokens": 0,
   "development_tokens": null,
@@ -44,7 +46,8 @@
   "manual": [
     "macOS Chrome added synthetic folder and displayed six entries, two identical files and one AI hint",
     "macOS Vision recognized Chinese and English in a screenshot and identified document and screenshot",
-    "macOS Chrome synthetic sample: category map, search 采购 across 3 locations, navigate 采集板 / 源码 / main.c into detail"
+    "macOS Chrome synthetic sample: category map, search 采购 across 3 locations, navigate 采集板 / 源码 / main.c into detail",
+    "macOS Chrome: stopped after 3627/3820, resumed 193, verified all 3820 hashes saved. macOS Vision on synthetic screenshots: 18/18 had text after cache reuse."
   ],
   "not_verified": [
     "Windows runtime",
