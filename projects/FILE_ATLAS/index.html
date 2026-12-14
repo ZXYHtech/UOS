@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>文件图谱 · File Atlas</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<aside>
+<div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" fill="none"><rect width="40" height="40" rx="12" fill="#226758"/><path d="M8 13L20 7 32 13 20 20Z" fill="#ebffb2"/><path d="M8 19L20 26 32 19M8 25L20 32 32 25" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg><div>文件图谱<small>FILE ATLAS</small></div></div>
+<div class="label">工作区</div><nav id="nav"></nav>
+<div class="label folders">监测目录<button data-cmd="add" title="添加目录" data-i="plus"></button></div>
+<div id="roots"></div>
+<footer><div><span class="dot"></span>仅本机运行</div><button data-cmd="pause" id="pause"></button><button data-cmd="exit" data-i="exit">退出应用</button></footer>
+</aside>
+<main>
+<header><label class="search"><span data-i="search"></span><input id="q" placeholder="搜索文件名、标签或正文…" autocomplete="off"><kbd>⌘ / Ctrl K</kbd></label><div class="sp"></div><button class="outline" data-cmd="scan" data-i="refresh" id="scan">立即扫描</button><button class="primary" data-cmd="add" data-i="plus">添加目录</button></header>
+<div class="workspace">
+<div class="heading"><div><h1 id="title">全部文件</h1><div id="stat"></div></div><span class="sp"></span><button id="manage" class="outline" data-cmd="manage" data-i="settings">管理目录</button></div>
+<section id="counts"></section>
+<section class="tools" id="tools"><select id="kind" aria-label="文件类型"></select><select id="period" aria-label="发现时间"><option value="0">全部时间</option><option value="1">今天发现</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select><select id="order" aria-label="排序"><option value="updated">最近变化</option><option value="first_seen">发现时间</option><option value="mtime">修改时间</option><option value="size">文件大小</option><option value="name">名称排序</option></select><span class="sp"></span><button class="outline" id="batch" data-cmd="process" data-i="box" disabled>处理文件</button></section>
+<div id="message" role="status"></div>
+<div id="content"></div><div id="pagination"></div>
+</div></main>
+<dialog id="modal"><div class="dialoghead"><h2></h2><button data-cmd="close" data-i="close" aria-label="关闭"></button></div><div id="body"></div><div id="error" role="alert"></div></dialog>
+<div id="toast" role="status"></div>
+</body></html>
