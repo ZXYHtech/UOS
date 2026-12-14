@@ -25,7 +25,8 @@ function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+
 document.querySelectorAll('[data-i]').forEach(x=>x.insertAdjacentHTML('afterbegin',icon(x.dataset.i)));
 const token=location.hash.slice(1);
 const kinds={folder:'文件夹',document:'文档',image:'图片',code:'代码',video:'视频',audio:'音频',archive:'压缩包',other:'其他'};
-const views={all:'全部文件',map:'分类图谱',new:'待处理',star:'我的收藏',ai:'AI 线索',duplicate:'重复文件',processed:'已处理',timeline:'变化时间线',trash:'回收区'};
+glyphs.overview=glyphs.all;glyphs.auto=glyphs.processed;
+const views={overview:'全局总览',auto:'自动整理',all:'全部文件',map:'分类图谱',new:'等待校验',star:'我的收藏',ai:'AI 线索',duplicate:'重复组',processed:'手动处理',timeline:'变化时间线',trash:'回收区'};
 const acts={organize:'归类复制',backup:'备份',zip:'压缩',dedupe:'去重',trash:'移入回收区',mark:'标记已处理'};
 const labels={...acts,new:'新发现',changed:'有变化',missing:'已移出',restored:'已恢复',processed:'已处理',modified:'已修改'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -35,7 +36,7 @@ const clock=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false});
 const nameOf=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 const btn=(cmd,label,arg='',cls='outline')=>'<button class="'+cls+'" data-cmd="'+cmd+'" data-arg="'+esc(arg)+'">'+label+'</button>';
 const tags=x=>[...new Set([...(x.ai?['AI 线索']:[]),...(x.duplicate?['重复']:[]),...x.tags])].map(t=>btn('tag',esc(t),t,'tag '+(t==='AI 线索'?'purple':t==='重复'?'amber':''))).join('');
-let all=[],roots=[],stars=[],view='all',root=0,page=0,selected=new Set(),sliced=[],showing=[],status={},version=-1,events=[],trash=[],timer,serial=0,dialogIds=[],query='',match=null;
+let roots=[],stars=[],view='overview',root=0,page=0,selected=new Set(),sliced=[],status={},version=-1,events=[],trash=[],timer,serial=0,dialogIds=[],query='';
 el('kind').innerHTML='<option value="">所有类型</option>'+Object.entries(kinds).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
 async function api(op,data={}){
  const res=await fetch('/api',{method:'POST',headers:{'X-Atlas':token,'Content-Type':'application/json'},body:JSON.stringify({op,...data})});
@@ -45,81 +46,109 @@ function toast(s){el('toast').textContent=s;el('toast').hidden=false;clearTimeou
 function fail(e){if(el('modal').open)el('error').textContent=e.message;else toast(e.message)}
 function dialog(title,html){el('error').textContent='';$('#modal h2').textContent=title;el('body').innerHTML=html;if(!el('modal').open)el('modal').showModal()}
 const closeModal=()=>el('modal').close();
-let cursor=0,refreshing=false;
+let focused=false,refreshing=false, dataPage={}, bucket='', parent='', sha='', scope='', path='', navTrail=[];
 const inventory=new Map();
+const num=n=>Number(n||0).toLocaleString('zh-CN');
+const tone={code:'#398577',document:'#5187d8',image:'#af81ce',audio:'#d19051',video:'#d26170',archive:'#d5aa44',other:'#b4c4c1'};
+const categoryColors={'业务资料':'#c98332','工程与源码':'#197766','文档与报告':'#4976c2','图片与影音':'#9567b2','压缩与归档':'#a9813b','AI 线索':'#5d74c6','依赖与缓存':'#8a9f9c','其他文件':'#a3a7b4','等待校验':'#be5937'};
+function overview(){
+ const {overview:o}=dataPage;
+ const nodes=o.children;
+ const total=nodes.reduce((n,v)=>n+v.files,0),bytes=nodes.reduce((n,v)=>n+v.bytes,0);
+ const split={};for(const n of nodes)for(const [k,v] of Object.entries(n.kinds))split[k]=(split[k]||0)+v;
+ const sorted=d=>Object.entries(d).sort((a,b)=>b[1]-a[1]);
+ const meter=(d,sum)=>'<div class="segments">'+sorted(d).map(([k,v])=>'<i style="background:'+tone[k]+';width:'+(v/Math.max(1,sum)*100)+'%" title="'+kinds[k]+' '+num(v)+'"></i>').join('')+'</div>';
+ const legend=d=>sorted(d).map(([k,v])=>'<span><i style="background:'+tone[k]+'"></i>'+kinds[k]+' '+num(v)+'</span>').join('');
+ const crumb=navTrail.map((p,i)=>btn('level',esc(p?nameOf(p):'全部位置'),i,'')+' / ').join('')+esc(o.path?nameOf(o.path):'全部位置');
+ const folderCount=nodes.reduce((n,v)=>n+v.folders+Number(!!v.path&&!!o.path),0);
+ return '<div class="overview"><div class="overviewHead"><div class="bread">'+crumb+'</div><span class="sp"></span>'+btn('focusMode',focused?'显示全部内容':'只看成果', '',focused?'primary':'outline')+btn('view',icon('processed')+' 离线自动整理','auto','outline')+'</div>'+
+  '<div class="totals"><strong>'+num(total)+' 个文件</strong>　'+(focused?'隐藏依赖与缓存，每组重复内容仅显示一份　·　':num(folderCount)+' 个目录　·　')+size(bytes)+'</div>'+
+  meter(split,total)+'<div class="legend">'+legend(split)+'</div></div>'+
+  '<div class="sectionLine"><h3>目录分布 · '+nodes.length+' 项</h3><small>含全部下级文件，按文件数排列</small></div>'+
+  '<div class="dirList">'+nodes.map(n=>{
+   const topics=sorted(n.topics),signals=sorted(n.signals).slice(0,3).map(([k])=>k);
+   const purpose=topics.length?(topics[0][1]>=n.files*.5?topics[0][0]+'为主':'多种资料'):'空目录';
+   const main=[purpose,...signals].join(' · ');
+   return '<button class="dirEntry" data-cmd="'+(n.path?'dir':'direct')+'" data-arg="'+esc(n.path||o.path)+'"><div class="dirText"><b>'+icon(n.path?'folder':'document')+esc(n.path?(navTrail.length||roots.length===1?nameOf(n.path):n.path):'当前目录直属文件')+'</b><small>'+esc(main||'空目录')+'</small></div>'+
+    '<div class="barBlock">'+meter(n.kinds,n.files)+'<div class="legend">'+legend(n.kinds)+'</div></div>'+
+    '<div><strong>'+num(n.files)+' 个文件</strong><small>'+(focused?'已筛选':num(n.folders)+' 个子目录')+'</small></div><div><strong>'+size(n.bytes)+'</strong><small>'+num(n.duplicate)+' 份涉及重复</small></div><span>›</span></button>'
+  }).join('')+'</div>'+(nodes.length?'':blank('folder','此目录为空','可通过上方路径返回。'))
+}
+function autoPanel(){
+ const c=dataPage.counts,p=dataPage.policy;
+ const entries=Object.entries(c.buckets).sort((a,b)=>b[1]-a[1]);
+ const captions={'业务资料':'采购、财务、合同与物料','工程与源码':'源码、电路、机械与固件','文档与报告':'文档、表格与演示','图片与影音':'图片、设计素材与媒体','压缩与归档':'压缩包和归档文件','依赖与缓存':'依赖目录、构建产物与临时文件','其他文件':'按原始格式保留','AI 线索':'文件名或元数据线索','等待校验':'下次扫描自动重试'};
+ return '<div class="overview"><div class="overviewHead"><h2>已自动归类 '+num(c.auto)+' 个文件</h2><span class="state">'+(status.paused?'定时扫描已暂停':'仅在本机运行')+'</span></div>'+
+  '<p>按内容、格式和目录归组。原件保留原位，重复内容合并展示。'+(c.timestamp?'最近归类 '+date(c.timestamp):'')+'</p>'+
+  '<div class="autoGrid">'+entries.map(([k,v])=>'<button data-cmd="bucket" data-arg="'+esc(k)+'" style="--t:'+categoryColors[k]+'"><strong>'+esc(k)+'</strong><b>'+num(v)+'</b><small>'+esc(captions[k]||'')+'</small></button>').join('')+'</div>'+
+  '<div class="sectionLine"><b>重复内容 · '+num(c.duplicate)+' 组</b>'+btn('view','查看重复组 ›','duplicate')+'</div><small>共 '+num(c.copies)+' 份，额外副本逻辑大小 '+size(c.redundant)+'。自动整理不会移动或删除文件。</small></div>'+
+  '<div class="overview"><div class="overviewHead"><h3>自动导出</h3>'+btn('policy','设置本地规则')+'</div><p>'+esc(p.method?acts[p.method]+' · '+p.target+'　'+dataPage.run:'未启用。可指定监测范围外的本地目录，自动归类复制、备份或压缩。')+'</p></div>'
+}
 async function refresh(){
- const n=++serial;
- const legacy=status.progress===undefined;
- const data=legacy?await api('list'):await api('updates',{since:cursor});
- const found=!query?null:legacy?(await api('list',{q:query})).rows.map(x=>x.id):await api('matches',{q:query});
- const extra=view==='timeline'?await api('events',{offset:page*200}):view==='trash'?await api('trashlist'):null;
- if(n!==serial)return;
- const active=data.roots.filter(r=>r.active);
- const changed=JSON.stringify(active)!==JSON.stringify(roots);
- roots=active;stars=data.stars;match=found?new Set(found):null;
- if(data.rows.length||changed){
-  for(const row of data.rows)inventory.set(row.id,row);
-  cursor=data.cursor||0;
-  all=Array.from(inventory.values());
-  const hashes=new Map(),ids=new Set(roots.map(r=>r.id));
-  for(const x of all){
-   x.duplicate=false;
-   if(!ids.has(x.root_id)||!x.sha256||x.status==='missing')continue;
-   const other=hashes.get(x.sha256);
-   if(other&&other.path!==x.path)other.duplicate=x.duplicate=true;
-   else hashes.set(x.sha256,x)
-  }
+ const n=++serial,current=view;
+ if(status.catalog===undefined){
+  if(status.version!==undefined)el('content').innerHTML=blank('refresh','需要重新启动服务','当前为旧版服务。退出应用并启动新版即可使用离线自动整理。');
+  return false
  }
+ const period=+el('period').value;
+ const since=period===1?new Date().setHours(0,0,0,0)/1000:period?Date.now()/1000-period*86400:0;
+ const data=await api('page',{view,root,page,bucket,parent,sha,path,focused,kind:el('kind').value,since,order:el('order').value,q:query});
+ if(n!==serial)return;
+ const extra=current==='timeline'?await api('events',{offset:page*200}):current==='trash'?await api('trashlist'):null;
+ if(n!==serial)return;
+ dataPage=data;roots=data.roots;stars=data.stars;
+ sliced=data.rows;page=data.page??page;
+ for(const x of sliced)inventory.set(x.id,x);
  if(view==='timeline')events=extra;if(view==='trash')trash=extra;
  draw();return true
 }
 function setView(v,id=0,tag=''){
+ clearTimeout(pending);
  if(v==='map')atlasMap.reset(tag);
- view=v;root=id;page=0;selected.clear();query='';el('q').value='';el('kind').value='';el('period').value='0';refresh().catch(fail)
-}
-function belongs(x,k){
- if(k==='star')return stars.includes(x.id);
- if(x.status==='missing')return false;
- return k==='all'||k===x.status||(k==='ai'&&x.ai)||(k==='duplicate'&&x.duplicate);
+ window.scrollTo(0,0);
+ if(v==='overview'){path='';navTrail=[];focused=false}
+ bucket=parent=sha=scope='';
+ view=v;root=id;page=0;selected.clear();query='';el('q').value='';el('kind').value='';el('period').value='0';
+ if(v==='bucket'){view='all';bucket=tag;scope=tag}
+ if(v==='direct'){view='all';parent=tag;scope=nameOf(tag)+' · 直属文件'}
+ if(v==='group'){view='all';sha=tag;scope='内容相同的文件'}
+ refresh().catch(fail)
 }
 function badge(x){return '<i class="file '+x.kind+'">'+icon(x.kind)+'</i>'}
 const blank=(key,title,copy,action='')=>'<div class="blank"><div class="illustration">'+icon(key)+'</div><h2>'+title+'</h2><p>'+copy+'</p>'+action+'</div>';
 function draw(){
- let rows=all.filter(x=>roots.some(r=>r.id===x.root_id));
- const counts=k=>rows.filter(x=>belongs(x,k)).length;
+ const counts=k=>dataPage.counts[k]||0;
  el('nav').innerHTML=Object.entries(views).map(([k,v])=>btn('view',icon(k)+v+(['new','duplicate'].includes(k)?'<b>'+counts(k)+'</b>':''),k,view===k&&!root?'on':'')).join('');
  el('roots').innerHTML=roots.map(r=>btn('root',icon('folder')+'<span title="'+esc(r.path)+'">'+esc(nameOf(r.path))+'</span>',r.id,root===r.id?'on':'')).join('')||'<small>尚未添加</small>';
- const r=roots.find(x=>x.id===root);if(r)rows=rows.filter(x=>x.root_id===root);
- el('title').textContent=r?nameOf(r.path):views[view];
- const special=['timeline','trash'].includes(view);
+ const r=roots.find(x=>x.id===root);
+ el('title').textContent=r?nameOf(r.path):scope||views[view];
+ const special=['timeline','trash','overview','auto'].includes(view);
  el('tools').hidden=special;el('counts').hidden=special;el('manage').hidden=!roots.length;
- el('counts').innerHTML=[['all','已收录'],['new','待处理'],['ai','AI 线索'],['duplicate','重复文件']].map(([k,v])=>btn('view','<i>'+icon(k)+'</i><div>'+v+'<strong>'+counts(k).toLocaleString()+'</strong></div>',k,'card '+k)).join('');
+ el('counts').innerHTML=[['all','已收录'],['auto','自动归类'],['ai','AI 线索'],['duplicate','重复组']].map(([k,v])=>btn('view','<i>'+icon(k)+'</i><div>'+v+'<strong>'+counts(k).toLocaleString()+'</strong></div>',k,'card '+k)).join('');
  const c=el('content');el('pagination').innerHTML='';
- el('q').disabled=special;
+ el('q').disabled=['timeline','trash'].includes(view);
  el('q').placeholder=view==='map'?'搜索标签或工程名…':'搜索文件名、标签或正文…';
  el('atlasMap').hidden=view!=='map';c.hidden=view==='map';
  if(view==='map'){
   el('tools').hidden=el('counts').hidden=true;
-  atlasMap.show(rows.filter(x=>x.status!=='missing'),roots);
+  atlasMap.show(dataPage.rev,dataPage.counts.files).catch(fail);
   return;
+ }
+ if(view==='overview'||view==='auto'){
+  c.innerHTML=!roots.length?blank('folder','从一个目录开始','选择本地目录后自动整理。',btn('add','添加目录','','primary')):view==='overview'?overview():autoPanel();return
  }
  if(special){
  if(view==='timeline')el('pagination').innerHTML=(page?btn('newer','较新记录'):'')+'第 '+(page+1)+' 页'+(events.length===200?btn('older','更早记录'):'');
  let a=view==='timeline'?events:trash;
  c.innerHTML=a.length?'<div class="history">'+a.map((e,i)=>'<div><time>'+date(e.time)+'</time><span class="tag">'+esc(labels[e.action]||e.action||'已回收')+'</span><div class="cut" title="'+esc(e.path)+'">'+esc(nameOf(e.path))+'<small>'+esc(e.path)+'</small></div>'+(view==='trash'?btn('restore','恢复',i):e.file_id?btn('detail','查看',e.file_id):'')+'</div>').join('')+'</div>':blank(view,'暂无记录',view==='trash'?'已回收的文件可在这里还原。':'添加目录后，新发现和变更会显示在这里。');return
  }
- const period=+el('period').value,kind=el('kind').value,order=el('order').value;
- const since=period===1?new Date().setHours(0,0,0,0):Date.now()-period*86400000;
- showing=rows.filter(x=>belongs(x,view)&&(!match||match.has(x.id))&&(!kind||x.kind===kind)&&(!period||x.first_seen*1000>=since));
- showing.sort((a,b)=>order==='name'?a.name.localeCompare(b.name,'zh'):b[order]-a[order]||b.id-a.id);
- const pages=Math.ceil(showing.length/60);page=Math.min(page,Math.max(pages-1,0));
- sliced=showing.slice(page*60,page*60+60);
- let visible=new Set(showing.map(x=>x.id));selected=new Set([...selected].filter(id=>visible.has(id)));
+ const pages=Math.ceil(dataPage.total/60);
  if(!roots.length)c.innerHTML=blank('folder','从一个目录开始','选择文件夹或本地磁盘，自动记录内容和变化。原文件保持原位。',btn('add',icon('plus')+'选择监测目录','','primary'));
+ else if(view==='new'&&!sliced.length&&!query)c.innerHTML=blank('processed','当前没有等待校验的文件','新文件会在下次扫描时自动归类。',btn('view','查看自动整理','auto'));
  else if(!sliced.length)c.innerHTML=blank('search',status.busy?'正在建立索引…':'没有匹配的文件','可以切换分类、调整筛选，或等待下一次扫描。',btn('view','查看全部','all'));
  else {
- c.innerHTML='<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="detail" data-arg="'+x.id+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(!x.sha256&&x.kind!=='folder'&&x.status==='new'?'待校验':x.status==='new'?'待处理':x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
- el('pagination').innerHTML='<span>共 '+showing.length+' 项</span>'+(pages>1?btn('prev','‹')+(page+1)+' / '+pages+btn('next','›'):'')
+ c.innerHTML='<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="'+(view==='duplicate'?'group':'detail')+'" data-arg="'+(view==='duplicate'?x.sha256:x.id)+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+(view==='duplicate'?'['+num(x.n)+' 份] ':'')+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+(x.bucket?btn('bucket',esc(x.bucket),x.bucket,'tag filed'):'')+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(!x.sha256&&x.kind!=='folder'&&x.status==='new'?'待校验':x.status==='new'?(x.kind==='folder'?'已收录':'已归类'):x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
+ el('pagination').innerHTML='<span>共 '+num(dataPage.total)+' 项</span>'+(pages>1?btn('prev','‹')+(page+1)+' / '+pages+btn('next','›'):'')
  }
  selection()
 }
@@ -132,18 +161,20 @@ let expected={};
 const field='<div class="line"><input id="path" placeholder="输入本地绝对路径">'+btn('pick','浏览…')+'</div>';
 async function detail(id){
  const x=await api('detail',{id});
- const copies=all.filter(y=>x.sha256&&x.sha256===y.sha256&&x.id!==y.id&&y.status!=='missing'&&roots.some(r=>r.id===y.root_id));
- dialog('文件详情','<div class="intro">'+badge(x)+'<strong>'+esc(x.name)+'</strong>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</div><p class="path">'+esc(x.path)+'</p><div>'+tags(x)+'</div><p>'+size(x.size)+'　·　发现于 '+date(x.first_seen)+'<br>最近修改 '+date(x.mtime)+'</p>'+
+ inventory.set(x.id,x);
+ const copies=x.copies||[];
+ dialog('文件详情','<div class="intro">'+badge(x)+'<strong>'+esc(x.name)+'</strong>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</div><p class="path">'+esc(x.path)+'</p><div>'+esc(x.bucket||'')+'　'+tags(x)+'</div><p>'+size(x.size)+'　·　发现于 '+date(x.first_seen)+'<br>最近修改 '+date(x.mtime)+'</p>'+
  (x.ai?'<p class="notice">'+esc(x.ai)+'。仅为线索，不能证明文件由 AI 生成。</p>':'')+
  (x.image?'<img alt="本地预览" src="'+x.image+'">':'')+
  (!x.sha256&&x.kind!=='folder'&&x.status!=='missing'?'<p>已收录文件名，正文和校验值等待扫描。</p>':'')+
  (x.text?'<pre>'+esc(x.text)+'</pre>':'<p>'+esc(x.summary)+'</p>')+
- (copies.length?'<h3>内容相同的文件</h3>'+copies.map(y=>'<p class="path">'+esc(y.path)+'</p>').join('')+btn('duplicates','保留当前文件，预览去重',x.id):'')+
+ (copies.length?'<h3>内容相同的文件</h3>'+copies.map(y=>'<p class="path">'+esc(y.path)+'</p>').join('')+(x.group_size>51?btn('group','查看全部 '+num(x.group_size)+' 份',x.sha256):btn('duplicates','保留当前文件，预览去重',x.id)):'')+
  '<div class="end">'+btn('copy','复制路径',x.id)+(x.status==='missing'?'':(x.kind==='folder'?'':btn('open','用默认应用打开',x.id))+btn('process','处理',x.id,'primary'))+'</div>');
 }
 function processBox(ids,method=''){
  dialogIds=ids;
- const items=ids.map(i=>all.find(x=>x.id===i)).filter(Boolean);
+ const items=ids.map(i=>inventory.get(i)).filter(Boolean);
+ if(!items.length||items.length!==ids.length)throw Error('请重新选择文件');
  expected=Object.fromEntries(items.map(x=>[x.id,x.sha256]));
  const options=items.some(x=>x.kind==='folder')?['mark']:Object.keys(acts).filter(k=>k!=='dedupe'||(items.length>1&&items.every(x=>x.sha256&&x.sha256===items[0].sha256)));
  const action=options.includes(method)?method:options[0];
@@ -152,6 +183,20 @@ function processBox(ids,method=''){
 }
 async function execute(cmd,arg){
  const id=Number(arg);
+ if(cmd==='focusMode'){focused=!focused;await refresh()}
+ if(cmd==='dir'||cmd==='level'){
+  window.scrollTo(0,0);
+  if(cmd==='dir'){navTrail.push(dataPage.overview.path);path=arg}
+  else {path=navTrail[id];navTrail=navTrail.slice(0,id)}
+  await refresh()
+ }
+ if(['direct','bucket','group'].includes(cmd)){closeModal();setView(cmd,0,arg)}
+ if(cmd==='policy'){
+  const p=dataPage.policy;
+  dialog('自动导出到本地','<p>对现有和新增文件按内容去重后导出，每种模式和目标下相同内容只保存一次。自动校验，原件留在原处。目标盘至少预留 2 GB。</p><select id="policyMode"><option value="">仅在应用内归类</option><option value="organize">按类型和月份归类复制</option><option value="backup">备份唯一内容</option><option value="zip">分批 ZIP 压缩</option></select><p>选择监测范围外的本地目录</p>'+field+'<div class="end">'+btn('savePolicy','保存并应用','','primary')+'</div>');
+  el('policyMode').value=p.method||'';el('path').value=p.target||''
+ }
+ if(cmd==='savePolicy'){await api('policy',{method:el('policyMode').value,target:el('path').value.trim()});closeModal();await refresh()}
  if(cmd==='tag'){closeModal();setView('map',0,arg)}
  if(cmd==='older'||cmd==='newer'){page+=cmd==='older'?1:-1;await refresh()}
  if(cmd==='view')setView(arg);
@@ -161,7 +206,7 @@ async function execute(cmd,arg){
  if(cmd==='star'){await api('favorite',{id});await refresh();if(el('modal').open)await detail(id)}
  if(cmd==='open')await api('open',{id});
  if(cmd==='copy'){await navigator.clipboard.writeText((await api('detail',{id})).path);toast('路径已复制');closeModal()}
- if(cmd==='prev'||cmd==='next'){page+=cmd==='next'?1:-1;draw()}
+ if(cmd==='prev'||cmd==='next'){page+=cmd==='next'?1:-1;await refresh()}
  if(cmd==='scan'){await api('scan');toast('开始扫描')}
  if(cmd==='stop_scan'){await api('stop_scan');toast('正在保存，已完成的内容下次会跳过')}
  if(cmd==='pause')await api('pause');
@@ -173,8 +218,10 @@ async function execute(cmd,arg){
  if(cmd==='remove'){await api('remove',{id});closeModal();setView('all')}
  if(cmd==='process')processBox(id?[id]:[...selected]);
  if(cmd==='duplicates'){
-  let a=all.find(x=>x.id===id);
-  processBox([id,...all.filter(x=>x.id!==id&&x.sha256===a.sha256&&x.status!=='missing'&&roots.some(r=>r.id===x.root_id)).map(x=>x.id)],'dedupe')
+  const a=inventory.get(id),others=await api('items',{ids:a.copies.map(x=>x.id)});
+  for(const item of others)inventory.set(item.id,item);
+  if(others.length!==a.copies.length||others.some(x=>x.sha256!==a.sha256))throw Error('重复组已变化，请重新打开');
+  processBox([id,...others.map(x=>x.id)],'dedupe')
  }
  if(cmd==='method')processBox(dialogIds,arg);
  if(cmd==='apply'){await api('process',{ids:dialogIds,expected,method:arg,destination:el('path')?.value.trim()||'',confirm:true});selected.clear();closeModal();draw()}
@@ -188,10 +235,10 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
  const x=e.target;
  if(x.id==='checkAll'||x.dataset.check){for(let i of (x.id==='checkAll'?sliced.map(z=>z.id):[+x.dataset.check]))x.checked?selected.add(i):selected.delete(i);draw()}
- else if(x.tagName==='SELECT'){page=0;draw()}
+ else if(x.tagName==='SELECT'&&!el('modal').open){page=0;selected.clear();refresh().catch(fail)}
 });
 let pending;
-el('q').oninput=e=>{clearTimeout(pending);if(view==='map'){atlasMap.search(e.target.value);return}query=e.target.value.trim();page=0;pending=setTimeout(()=>refresh().catch(fail),240)};
+el('q').oninput=e=>{clearTimeout(pending);if(view==='map'){atlasMap.search(e.target.value);return}if(['overview','auto'].includes(view)){view='all';root=0;scope=''}query=e.target.value.trim();page=0;selected.clear();pending=setTimeout(()=>refresh().catch(fail),240)};
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();el('q').focus()}};
 function duration(sec){
  sec=Math.max(0,Math.round(sec));
@@ -242,6 +289,7 @@ async function poll(){
   el('scan').disabled=!!status.busy;
   showProgress();
   if(version!==status.version&&!refreshing){
+   if(status.catalog!==undefined&&dataPage.rev===status.catalog&&['map','overview'].includes(view)&&roots.length){version=status.version;return}
    const requested=status.version;
    refreshing=true;
    refresh().then(ok=>{if(ok)version=requested}).catch(fail).finally(()=>refreshing=false)

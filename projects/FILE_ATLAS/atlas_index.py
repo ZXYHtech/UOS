@@ -356,8 +356,11 @@ class Index:
     def get(self, file_id):
         with self._connect() as db:
             row = db.execute(
-                f"{_DUPLICATES} SELECT {_PROJECTION}, f.text, {_DUPLICATE_FLAG} {_FILE_QUERY} "
-                "WHERE f.id = ?", (file_id,)
+                f"""SELECT {_PROJECTION}, f.text,
+                    (f.status!='missing' AND f.sha256!='' AND EXISTS (
+                      SELECT 1 FROM files b WHERE b.sha256=f.sha256 AND b.sha256!=''
+                      AND b.status!='missing' AND b.path!=f.path AND b.root_id IN (SELECT id FROM roots WHERE active=1)
+                    )) AS duplicate FROM files f WHERE f.id=?""", (file_id,)
             ).fetchone()
         return _file_dict(row) if row is not None else None
 

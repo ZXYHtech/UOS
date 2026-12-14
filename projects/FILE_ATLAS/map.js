@@ -2,7 +2,7 @@
 // Build a virtual hierarchy from indexed paths. No filesystem operations.
 const atlasMap=(()=>{
  const pane=el('atlasMap');
- let lastInventory='';
+ let lastInventory='',request=0,mode='auto',listing=false,total=0,folderData={entries:[],folders:{}};
  const groups=[
   ['工程研发','电路设计 嵌入式 机械设计 物料清单 测试验证 数据库 网页 网络 人工智能 脚本 配置'],
   ['业务运营','采购 销售 合同 仓储 财务'],
@@ -12,51 +12,36 @@ const atlasMap=(()=>{
   ['格式后缀',''],['整理线索','重复']
  ];
  const tones=['#256e62','#ae6718','#4768b2','#9853a8','#207e99','#6753b1','#ba5563'];
- const markers=/^(package\.json|pyproject\.toml|cargo\.toml|go\.mod|cmakelists\.txt|pom\.xml|platformio\.ini|\.project|.+\.(sln|xcodeproj|prjpcb|kicad_pro|uvprojx|ioc))$/i;
- let rows=[],projects=[],byTag,trail=[],term='',tab='tags',focus=null,only=true;
- let nodes=[],expanded=new Set(),pages=new Map(),zoom=1,x=0,y=0,bounds,drag,needsFit=true;
+
+ let projects=[],byTag=new Map(),trail=[],term='',tab='tags',focus=null,only=true;
+ let nodes=[],expanded=new Set(),zoom=1,x=0,y=0,bounds,drag,needsFit=true;
  const button=(action,label,arg='',style='')=>'<button type="button" class="'+style+'" data-map="'+action+'" data-value="'+esc(arg)+'">'+label+'</button>';
  pane.innerHTML='<div class="mtools"><div id="mswitch"></div><div class="sp"></div>'+
-  button('back','← 返回')+button('collapse','收起分支')+button('fit','适应画布')+button('full','全屏')+
-  '</div><div id="crumbs"></div><div id="viewport" tabindex="0" aria-label="分类思维导图"><div id="world"></div>'+
+  button('wall','标签全景')+button('list','完整清单')+button('back','← 返回')+button('collapse','收起分支')+button('fit','适应画布')+button('full','全屏')+
+  '</div><div id="crumbs"></div><div id="wall" hidden></div><div id="outline" hidden></div><div id="viewport" tabindex="0" aria-label="分类思维导图"><div id="world"></div>'+
   '<div id="emptyMap" hidden></div><div class="zoom">'+button('minus','−')+button('one','100%')+button('plus','＋')+
   '</div><span id="hint">滚轮缩放 · 拖动平移 · 点击节点进入</span></div>';
  const viewport=el('viewport'),world=el('world');
  function reset(tag=''){
-  tab='tags';focus=tag?{kind:'tag',name:tag}:null;trail=[];only=true;term='';expanded.clear();pages.clear();needsFit=true;
+  mode='auto';listing=false;tab='tags';focus=tag?{kind:'tag',name:tag}:null;trail=[];only=true;term='';expanded.clear();needsFit=true;
   pane.classList.remove('full')
  }
- function show(items,roots){
-  const signature=JSON.stringify([roots,items.map(x=>[x.id,x.updated,x.duplicate])]);
-  if(signature===lastInventory&&!needsFit)return;
-  lastInventory=signature;
-  rows=items.filter(r=>r.kind!=='folder');
-  const paths=new Map(roots.map(r=>[r.id,r.path]));
-  const marked=new Set(),dirs=new Map(),buckets=new Map();
-  byTag=new Map();
-  for(const f of items){
-   const rootPath=paths.get(f.root_id);
-   const sep=rootPath.includes('\\')?'\\':'/';
-   const parts=f.path.slice(rootPath.length).split(sep).filter(Boolean);
-   const name=parts.pop();
-   if(markers.test(name))marked.add(JSON.stringify([f.root_id,...parts]));
-   dirs.set(f.id,{rootPath,sep,parts});
+ async function show(rev,files){
+  const n=++request;
+  total=files;
+  const tag=focus?.kind==='tag'?focus.name:(only?focus?.tag:'');
+  const project=focus?.projectId;
+  const params={tag,project,parts:focus?.parts||[],projects:tab==='projects'||!!tag};
+  const key=JSON.stringify([rev,params]);
+  if(lastInventory!==key){
+   const data=await api('graph',params);
+   if(n!==request||view!=='map')return;
+   if(data.tags)byTag=new Map(Object.entries(data.tags));
+   if(data.projects)projects=data.projects;
+   if(data.entries)folderData=data;
+   lastInventory=key;
+   needsFit=true
   }
-  for(const f of rows){
-   const {rootPath,sep,parts}=dirs.get(f.id);
-   let depth=parts.length;
-   while(depth>=0&&!marked.has(JSON.stringify([f.root_id,...parts.slice(0,depth)])))depth--;
-   const detected=depth>=0;
-   if(!detected)depth=Math.min(1,parts.length);
-   const path=[rootPath.replace(/[\\/]$/,''),...parts.slice(0,depth)].join(sep)||rootPath;
-   const projectId=JSON.stringify([f.root_id,...parts.slice(0,depth)]);
-   if(!buckets.has(projectId))buckets.set(projectId,{name:depth?parts[depth-1]:nameOf(rootPath),path:depth?path:rootPath,projectId,detected,entries:[]});
-   const tags=new Set([kinds[f.kind],...f.tags]);
-   if(f.ai)tags.add('AI 线索');if(f.duplicate)tags.add('重复');
-   for(const t of tags)byTag.set(t,1+(byTag.get(t)||0));
-   buckets.get(projectId).entries.push({f,tags,parts:parts.slice(depth)});
-  }
-  projects=[...buckets.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh'));
   render()
  }
  function groupFor(tag){
@@ -65,24 +50,16 @@ const atlasMap=(()=>{
   return i>=0?i:/^[A-Z0-9]+$/.test(tag)?5:3
  }
  function projectNode(p,tag){
-  const count=tag?p.entries.filter(e=>e.tags.has(tag)).length:p.entries.length;
-  return {label:p.name,sub:p.path,kind:'project',projectId:p.projectId,tag,count,icon:'folder',tone:p.detected?0:1}
+  return {label:p.name,sub:p.path,kind:'project',projectId:p.projectId,tag,count:p.count,icon:'folder',tone:0}
  }
  function filesTree(p){
-  const prefix=focus.parts||[];
-  const entries=p.entries.filter(e=>(!only||!focus.tag||e.tags.has(focus.tag))&&prefix.every((s,i)=>s===e.parts[i]));
-  const folders=new Map(),types=new Map();
-  for(const {f,parts} of entries){
-   const dir=parts[prefix.length];
-   if(dir!==undefined){
-    if(!folders.has(dir))folders.set(dir,{label:dir,kind:'dir',parts:[...prefix,dir],count:0,icon:'folder',tone:1});
-    folders.get(dir).count++;
-   }else{
-    if(!types.has(f.kind))types.set(f.kind,{label:kinds[f.kind],kind:'type',icon:f.kind,tone:4,children:[],key:'type:'+f.kind});
-    types.get(f.kind).children.push({label:f.name,kind:'file',icon:f.kind,sub:f.path,id:f.id,tone:2});
-   }
+  const prefix=focus.parts||[],types=new Map();
+  const folders=Object.entries(folderData.folders).map(([label,count])=>({label,count,kind:'dir',parts:[...prefix,label],icon:'folder',tone:1}));
+  for(const f of folderData.entries){
+   if(!types.has(f.kind))types.set(f.kind,{label:kinds[f.kind],kind:'type',icon:f.kind,tone:4,children:[],key:'type:'+f.kind});
+   types.get(f.kind).children.push({label:f.name,kind:'file',icon:f.kind,sub:f.path,id:f.id,tone:2})
   }
-  return {label:prefix.at(-1)||p.name,count:entries.length,children:[...folders.values(),...types.values()].sort((a,b)=>a.label.localeCompare(b.label,'zh'))}
+  return {label:prefix.at(-1)||p.name,count:folderData.entries.length+folders.reduce((n,f)=>n+f.count,0),children:[...folders,...types.values()]}
  }
  function tree(){
   if(focus?.kind==='project'){
@@ -90,7 +67,7 @@ const atlasMap=(()=>{
    return p?filesTree(p):{label:'工程已移出',children:[]}
   }
   if(focus?.kind==='tag'){
-   return {label:focus.name,count:byTag.get(focus.name)||0,children:projects.map(p=>projectNode(p,focus.name)).filter(n=>n.count)}
+   return {label:focus.name,count:projects.reduce((n,p)=>n+p.count,0),children:projects.map(p=>projectNode(p,focus.name)).filter(n=>n.count)}
   }
   const matches=s=>s.toLowerCase().includes(term.toLowerCase());
   if(tab==='projects')return {label:'工程目录',children:projects.filter(p=>matches(p.path)).map(p=>projectNode(p,''))};
@@ -105,14 +82,18 @@ const atlasMap=(()=>{
  function go(next){
   trail.push({focus,tab,term,only});focus=next;term='';el('q').value='';only=true;resetLayout()
  }
- function resetLayout(){expanded.clear();pages.clear();needsFit=true;render()}
+ function resetLayout(){expanded.clear();needsFit=true;show(dataPage.rev,total).catch(fail)}
  function search(value){term=value.trim();focus=null;trail=[];resetLayout()}
- function pageOf(children,key){
-  const total=children.length,limit=key==='root'?18:key.startsWith('category:')?4:8;
-  if(total<=limit)return children;
-  const page=(pages.get(key)||0)%Math.ceil(total/limit);
-  return children.slice(page*limit,(page+1)*limit).concat({label:'换一页 · '+(page+1)+'/'+Math.ceil(total/limit),kind:'more',key,tone:5})
+ const outline=el('outline');
+ let lines=[];
+ function paintList(){
+  const first=Math.max(0,Math.floor(outline.scrollTop/46)-4);
+  const limit=Math.ceil(outline.clientHeight/46)+10;
+  outline.firstElementChild.innerHTML=lines.slice(first,first+limit).map(({n,level},j)=>
+   '<button data-map="line" data-value="'+(first+j)+'" style="top:'+((first+j)*46)+'px;padding-left:'+(18+level*26)+'px" title="'+esc(n.sub||n.label)+'">'+
+   (n.children?icon('map'):n.icon?icon(n.icon):'#')+'<b>'+esc(n.label)+'</b><small>'+esc(n.sub||'')+'</small><span class="sp"></span>'+(n.kind==='file'?'':num(n.count??n.children?.length??0))+'</button>').join('')
  }
+ outline.onscroll=paintList;
  function render(){
   el('q').placeholder=tab==='tags'?'搜索标签，如采购、嵌入式、PDF…':'搜索工程名或目录路径…';
   el('mswitch').innerHTML=button('tags','分类标签','',''+(tab==='tags'?'chosen':''))+button('projects','工程目录','',tab==='projects'?'chosen':'');
@@ -122,24 +103,47 @@ const atlasMap=(()=>{
    (tag?' / '+button('tag',esc(tag),tag):'')+
    (project?' / '+button('level',esc(project.name),'0')+(focus.parts||[]).map((d,i)=>' / '+button('level',esc(d),i+1)).join(''):'')+
    (project&&tag?button('scope',only?'查看完整工程':'只看标签命中','','scope'):'')+
-   '<span class="sp"></span><small>'+esc(project?project.path:focus?'选择工程进入目录':tab==='tags'?byTag.size+' 个标签 · '+rows.length+' 个文件':projects.length+' 个工程与目录')+'</small>';
+   '<span class="sp"></span><small>'+esc(project?project.path:focus?'选择工程进入目录':tab==='tags'?byTag.size+' 个标签 · '+total+' 个文件':projects.length+' 个工程与目录')+'</small>';
   pane.querySelector('[data-map="back"]').disabled=!trail.length&&!focus;
   const root=tree();
+  const wall=el('wall'),isTags=!focus&&tab==='tags';
+  wall.hidden=true;
+  pane.querySelector('[data-map="wall"]').hidden=!isTags;
   const toggle=pane.querySelector('[data-map="collapse"]');
   toggle.hidden=!root.children.some(n=>n.children);toggle.textContent=expanded.size?"展开分支":"收起分支";
   const empty=el('emptyMap');
   empty.hidden=!!root.children.length;
-  empty.innerHTML=empty.hidden?'':blank('map',rows.length?'没有匹配项':'还没有文件',rows.length?'试试其他标签，或返回全景。':'请先添加一个包含文件的监测目录。',rows.length?button('home','返回全景','','outline'):btn('add','添加目录','','primary'));
-  if(!root.children.length){world.replaceChildren();return}
+  empty.innerHTML=empty.hidden?'':blank('map',total?'没有匹配项':'还没有文件',total?'试试其他标签，或返回全景。':'请先添加一个包含文件的监测目录。',total?button('home','返回全景','','outline'):btn('add','添加目录','','primary'));
+  if(!root.children.length){outline.hidden=true;viewport.hidden=false;world.replaceChildren();return}
+  lines=[];
+  for(const n of root.children){
+   lines.push({n,level:0});
+   if(n.children&&!expanded.has(n.key))for(const kid of n.children)lines.push({n:kid,level:1})
+  }
+  if(isTags&&(mode==='wall'||(mode==='auto'&&lines.length>42))){
+   outline.hidden=viewport.hidden=true;wall.hidden=false;listing=true;
+   pane.querySelector('[data-map="list"]').textContent='思维导图';
+   wall.innerHTML=root.children.map(c=>'<section style="--tone:'+tones[c.tone]+'"><h3>'+esc(c.label)+'　'+c.children.length+'</h3>'+c.children.map(k=>button('tag',esc(k.label)+' <b>'+num(k.count)+'</b>',k.label)).join('')+'</section>').join('');
+   toggle.hidden=true;return
+  }
+  if(mode==='auto'||mode==='wall')listing=lines.length>42;
+  outline.hidden=!listing;viewport.hidden=listing;
+  pane.querySelector('[data-map="list"]').textContent=listing?'思维导图':'完整清单';
+  if(listing){
+   outline.innerHTML='<div style="height:'+lines.length*46+'px"></div>';outline.scrollTop=0;paintList();return
+  }
   layout(root)
  }
  function layout(root){
   const sides=[[],[]],heights=[0,0],lines=[];
+  if(root.children.reduce((n,c)=>n+1+(c.visible?.length||c.children?.length||0),0)>1500){
+   listing=true;mode='list';render();toast('节点超过 1500，切换至连续清单，点击分支进入');return
+  }
   nodes=[];
-  const branches=pageOf(root.children,'root');
+  const branches=root.children.slice();
   for(const n of branches){
    n.open=n.children&&!expanded.has(n.key);
-   n.visible=n.open?pageOf(n.children,n.key):[];
+   n.visible=n.open?n.children:[];
    n.height=Math.max(n.visible.length,1)*56+14;
   }
   for(const n of branches.sort((a,b)=>b.height-a.height)){
@@ -183,11 +187,11 @@ const atlasMap=(()=>{
  function fit(entire=true){
   if(!bounds)return;
   const w=viewport.clientWidth,h=viewport.clientHeight;
-  zoom=Math.max(entire ? .04 : .48,Math.min(1.1,(w-48)/(bounds.right-bounds.left),(h-72)/bounds.height));
+  zoom=Math.max(.001,Math.min(1.1,(w-48)/(bounds.right-bounds.left),(h-72)/bounds.height));
   x=w/2-zoom*(bounds.left+bounds.right)/2;y=h/2;transform()
  }
  function scale(z,cx=viewport.clientWidth/2,cy=viewport.clientHeight/2){
-  const next=Math.max(.04,Math.min(2.5,z));x=cx+(x-cx)*next/zoom;y=cy+(y-cy)*next/zoom;zoom=next;transform()
+  const next=Math.max(.001,Math.min(2.5,z));x=cx+(x-cx)*next/zoom;y=cy+(y-cy)*next/zoom;zoom=next;transform()
  }
  function activate(n){
   if(!n)return;
@@ -195,20 +199,22 @@ const atlasMap=(()=>{
   if(n.kind==='tag')return go({kind:'tag',name:n.label});
   if(n.kind==='project')return go({kind:'project',projectId:n.projectId,tag:n.tag,parts:[]});
   if(n.kind==='dir')return go({...focus,parts:n.parts});
-  if(n.kind==='more')pages.set(n.key,(pages.get(n.key)||0)+1);
-  else if(n.children&&n.kind){if(expanded.has(n.key))expanded.delete(n.key);else expanded.add(n.key)}
+  if(n.children&&n.kind){if(expanded.has(n.key))expanded.delete(n.key);else expanded.add(n.key)}
   else return fit();
   needsFit=true;render()
  }
  pane.addEventListener('click',e=>{
   const b=e.target.closest('[data-map]');if(!b)return;
   const {map:op,value:v}=b.dataset;
+  if(op==='wall'){mode='wall';render();return}
+  if(op==='list'){listing=!listing;mode=listing?'list':'graph';needsFit=true;render();return}
+  if(op==='line')return activate(lines[+v].n);
   if(op==='node')return activate(nodes[+v]);
-  if(op==='fit')return fit();
-  if(op==='full'){pane.classList.toggle('full');return fit(false)}
+  if(op==='fit'){if(!el('wall').hidden){el('wall').scrollTop=0;return}if(listing){outline.scrollTop=0;return}return fit()}
+  if(op==='full'){pane.classList.toggle('full');if(!el('wall').hidden)return;if(listing&&outline.firstElementChild){paintList();return}return fit(false)}
   if(op==='minus'||op==='plus'||op==='one')return scale(op==='one'?1:zoom*(op==='minus' ? .83 : 1.2));
   if(op==='collapse'){
-   const keys=nodes.filter(n=>n.kind&&n.children).map(n=>n.key);
+   const keys=lines.map(x=>x.n).filter(n=>n.kind&&n.children).map(n=>n.key);
    expanded=!expanded.size?new Set(keys):new Set();
    needsFit=true;render();return
   }
@@ -234,6 +240,6 @@ const atlasMap=(()=>{
  viewport.onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];transform()}};
  viewport.onlostpointercapture=()=>drag=null;
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el('modal').open&&pane.classList.contains('full')){pane.classList.remove('full');fit(false)}});
- window.addEventListener('resize',()=>{if(!pane.hidden)fit(false)});
+ window.addEventListener('resize',()=>{if(!pane.hidden){if(listing&&outline.firstElementChild)paintList();else fit(false)}});
  return {show,reset,search}
 })();

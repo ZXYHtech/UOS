@@ -29,3 +29,24 @@ tbody tr{cursor:pointer}tbody tr:hover,tbody tr:has(:checked){background:#f4faf6
 @keyframes sweep{to{background-position:-200% 0}}
 #where{margin-top:4px;font-size:12px;overflow-wrap:anywhere;user-select:all;color:#546b64}
 #where.slow{color:#904516}
+
+.overview,.dirList{border:1px solid var(--line);border-radius:16px;background:white;margin:18px 0 12px;overflow:hidden}
+.overview{padding:20px 24px}.overviewHead,.sectionLine,.legend,.segments,.dirEntry b{display:flex;align-items:center;gap:9px}
+.overviewHead,.sectionLine{justify-content:space-between;flex-wrap:wrap}.overviewHead h2{font-size:19px}
+.sectionLine{margin:24px 2px 0}.sectionLine h3{font-size:16px;margin:0}
+.bread{overflow-wrap:anywhere;font-size:15px;color:var(--green);font-weight:600}.bread button{padding:3px 5px}
+.totals{margin:10px 0;color:#687c77}.totals strong{font-size:23px;color:#18352e}
+.segments{height:13px;background:#f2f6f4;gap:0;overflow:hidden;border-radius:6px}.segments i{height:100%}
+.legend{flex-wrap:wrap;gap:4px 14px;color:#556b64;margin:10px 0 0;font-size:12px}.legend span{white-space:nowrap}
+.legend i{display:inline-block;margin-right:5px;width:8px;height:8px;border-radius:3px}
+.dirList{margin-top:12px}.dirEntry{display:grid;width:100%;grid-template-columns:1.25fr 1.65fr .73fr .82fr 12px;gap:18px;text-align:left;white-space:normal;border-radius:0;padding:17px 20px;border-bottom:1px solid var(--line);font-size:13px;content-visibility:auto;contain-intrinsic-size:auto 85px}
+.dirEntry:last-child{border:0}.dirEntry b{font-size:15px;overflow-wrap:anywhere}.dirEntry svg{color:var(--green)}
+.dirEntry small{display:block;margin-top:5px;font-size:12px}.dirEntry>span{font-size:21px;color:var(--muted)}
+.dirEntry>div{min-width:0}.barBlock .segments{height:7px}.barBlock .legend{font-size:11px;gap:1px 8px;margin-top:6px}
+.autoGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(216px,1fr));gap:12px}
+.autoGrid button{display:grid;grid-template-columns:1fr auto;gap:7px;text-align:left;border:1px solid var(--line);border-left:4px solid var(--t);padding:16px}
+.autoGrid b{color:var(--t);font-size:17px}.autoGrid small{grid-column:1/-1}.overview p{color:#647972;font-size:13px}
+button.tag.filed{background:#e2f2eb;color:#176451}.state.new:before{background:#28916b}
+@media(max-width:1000px){.dirEntry{grid-template-columns:1fr 1fr}.dirEntry>span{display:none}.overview{padding:14px}.tools{flex-wrap:wrap}}
+
+#content:has(.overview){background:transparent;border:0;overflow:visible}

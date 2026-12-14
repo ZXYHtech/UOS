@@ -15,6 +15,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from atlas_index import Index
+from catalog import Catalog
 import atlas_actions as actions
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +64,8 @@ class Library:
         self.folder = folder.resolve()
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.index = Index(str(self.folder / "index.db"))
+        self.catalog = Catalog(self.index)
+        self.catalog.sync()
         self.lock = threading.Lock()
         self.busy = ""
         self.version = 1
@@ -95,14 +98,24 @@ class Library:
                 self.scanning = True
                 self.busy = "扫描中" if fn else label
                 last_refresh = 0
+                last_catalog = time.monotonic()
                 def report(progress):
-                    nonlocal last_refresh
+                    nonlocal last_refresh, last_catalog
                     self.progress = progress
                     now = time.monotonic()
+                    if progress["saved"] or progress["done"]:
+                        if not last_refresh or now - last_catalog >= 20 or progress["phase"]=="内容索引":
+                            self.catalog.sync()
+                            last_catalog = now
                     if (progress["saved"] or progress["done"]) and now - last_refresh >= 4:
                         self.version += 1
                         last_refresh = now
                 result = self.index.scan(report, self.cancel)
+                self.busy = "本地归类中"
+                self.catalog.sync()
+                if not self.cancel.is_set():
+                    self.busy = "自动导出检查"
+                    self.catalog.export(self.cancel)
                 if result.get("errors"):
                     self.error = "部分目录或文件无法读取：" + str(result["errors"])[:250]
             except Exception as exc:
@@ -136,9 +149,11 @@ class Library:
     def trash(self):
         parents = set()
         roots = self._active_roots
-        for item in self.index.files():
+        with self.index._connect() as db:
+            paths = [r[0] for r in db.execute("SELECT path FROM files WHERE status='missing'")]
+        for path in paths:
             try:
-                p = Path(item["path"])
+                p = Path(path)
                 if p.parent.resolve() == p.parent and any(p.is_relative_to(r) for r in roots):
                     parents.add(str(p.parent))
             except OSError:
@@ -160,9 +175,26 @@ class Library:
                 now = progress.get("finished", time.monotonic())
                 progress.update(elapsed=int(now-progress["started"]), idle=int(now-progress["touched"]),
                                 seconds=round(now-progress.get("phase_start", now), 2))
-            return dict(scanning=self.scanning, stopping=self.cancel.is_set() and self.scanning,
+            return dict(catalog=self.catalog.rev, scanning=self.scanning, stopping=self.cancel.is_set() and self.scanning,
                         progress=progress, busy=self.busy, last=self.last, version=self.version, error=self.error,
                         result=self.result, paused=self.paused)
+        if op == "page":
+            return self.catalog.page(d,self.stars)
+        if op == "graph":
+            with db._connect() as conn:
+                return self.catalog.graph(conn,d)
+        if op == "items":
+            with db._connect() as conn:
+                return self.catalog.items(conn,d["ids"])
+        if op == "policy":
+            if self.busy:
+                raise ValueError("请等本轮完成或先停止扫描")
+            method=d["method"]
+            self.catalog.policy(method,str(local(d["target"])) if method else "")
+            self.version+=1
+            if method:
+                self.background("扫描中",None)
+            return True
         if op == "stop_scan":
             if self.scanning:
                 self.paused = True
@@ -184,6 +216,13 @@ class Library:
             return self.paused
         if op == "detail":
             item = dict(db.get(int(d["id"])))
+            with db._connect() as conn:
+                info = self.catalog.items(conn,[item["id"]])
+                item["group_size"]=info[0]["n"] if info else 0
+                item["bucket"]=info[0]["bucket"] if info else ""
+                item["copies"]=[dict(r) for r in conn.execute(
+                    "SELECT id,path FROM catalog WHERE sha=? AND sha!='' AND id!=? LIMIT 50",
+                    (item["sha256"],item["id"]))]
             item["text"] = item.get("text", "")[:16000]
             if item["kind"] == "image" and item["status"] != "missing":
                 try:
@@ -222,6 +261,7 @@ class Library:
             self.background("首次扫描", None)
         elif op == "remove":
             db.remove_root(int(d["id"]))
+            self.catalog.sync()
             self.version += 1
         elif op == "scan":
             self.background("扫描中", None)
@@ -253,7 +293,39 @@ class Library:
         return True
 
 
-def serve(lib, browser=True):
+def instance(folder, browser=True):
+    """Hold one OS lock per catalog. Subsequent launches reuse the existing window URL."""
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    handle = (folder / "session.lock").open("a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        import re
+        with handle:
+            for _ in range(80):
+                handle.seek(1)
+                url = handle.read(256).decode("ascii","ignore")
+                if re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}/#[\w-]+",url):
+                    if browser:
+                        webbrowser.open(url)
+                    print("文件图谱已在运行")
+                    return None
+                time.sleep(.1)
+        print("文件图谱正在启动")
+        return None
+    handle.truncate(0)
+    handle.write(b" ")
+    handle.flush()
+    return handle
+
+
+def serve(lib, browser=True, handle=None):
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -310,6 +382,9 @@ def serve(lib, browser=True):
     url = origin + "/#" + token
     threading.Thread(target=lib.watch, daemon=True).start()
     print("File Atlas  |  " + url, flush=True)
+    if handle:
+        handle.write(url.encode("ascii"))
+        handle.flush()
     if browser:
         webbrowser.open(url)
     try:
@@ -332,4 +407,10 @@ if __name__ == "__main__":
         sys.stdout.buffer.write(filedialog.askdirectory().encode("utf8"))
         ui.destroy()
     else:
-        serve(Library(args.data), not args.no_browser)
+        session = instance(args.data, not args.no_browser)
+        if session:
+            with session:
+                try:
+                    serve(Library(args.data), not args.no_browser, session)
+                finally:
+                    session.truncate(0)
