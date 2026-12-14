@@ -1,0 +1,35 @@
+#content.isHub{border:none;background:transparent;overflow:visible}
+.hubTabs,.hubBack,.hubTitle,.hubFoot,.hubActions,#hubPager,.hubChange{display:flex;align-items:center;gap:10px}
+.hubTabs,.hubActions{flex-wrap:wrap}.hubTabs{margin-top:21px;gap:5px}.hubTabs button{font-size:13px;border:1px solid var(--line);background:#fff;padding:8px 12px}.hubTabs em{font-size:12px;font-style:normal;opacity:.78}.hubTabs .chosen{background:var(--green);color:white}
+.hubCards,.hubColumns,.hubCells,.hubChecks,.hubHero{display:grid;gap:16px}
+.hubCards{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));margin-top:12px}
+.hubCard,.hubHero,.hubBlock{background:white;padding:20px;border:1px solid var(--line);border-radius:16px;min-width:0}
+.hubCard{display:block;text-align:left;white-space:normal;content-visibility:auto;contain-intrinsic-size:auto 220px}
+.hubTitle>div{min-width:0}.hubTitle strong,.hubTitle small,.hubPath,.hubChange span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hubTitle strong{font-size:17px}.hubTitle h2{font-size:26px;overflow-wrap:anywhere}
+.hubStamp{display:grid;place-items:center;flex:none;background:#e8efff;color:#46659b;font:600 18px system-ui;width:44px;height:44px;border-radius:13px}
+.hubStamp[data-type="单片机固件"]{background:#d8f2e6;color:#176451}.hubStamp[data-type="资料与研究"]{color:#94661d;background:#fff0cd}.hubStamp[data-type="软件与工具"]{background:#f0e6fb;color:#735093}
+.hubCard p,.hubHero p,.hubBlock p{font-size:13px;overflow-wrap:anywhere;color:#516963}
+.hubCard p{line-height:21px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;height:42px;overflow:hidden}
+.hubFoot{justify-content:space-between;border-top:1px solid var(--line);margin-top:13px;padding-top:12px;color:#6e827d;font-size:12px}.hubFoot span:first-child{color:var(--green)}
+.hubPath{direction:rtl;text-align:left;unicode-bidi:plaintext}
+.hubBack{margin:15px 0 10px}.hubBack button{font-size:13px}
+.hubHero{grid-template-columns:1.65fr 1fr;background:linear-gradient(115deg,#fff,#edf8f3);padding:24px}
+.hubScore{padding-left:22px;border-left:1px solid #d1e7db;color:var(--green);font-size:13px;align-self:center}
+.hubScore strong{font-size:26px}.hubChecks{grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}
+.hubChecks button,.hubChecks span{padding:3px;justify-content:flex-start;font-size:12px}.hubChecks span{color:#91a09d}
+.hubActions button{font-size:13px;white-space:normal;padding:8px 11px}.hubActions button:has(svg){background:#176451;color:white}
+.hubColumns{grid-template-columns:1.25fr 1fr;margin-top:16px}.hubColumns>div{min-width:0}
+.hubBlock{margin-bottom:16px}.hubBlock h3{font-size:16px;margin:0 0 10px}
+.hubCells{grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:7px;margin-bottom:12px}
+.hubCell{background:#f4f7f6;color:#425e54;font-size:13px;justify-content:space-between;padding:11px}.hubCell strong{color:#176451}
+.hubBlock ul{padding-left:18px;margin:0;font-size:13px;color:#415d54}.hubBlock li{margin-top:8px;overflow-wrap:anywhere}
+.hubLocation{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:13px;color:#4b6259;line-height:1.65;padding:10px 6px;border-bottom:1px solid var(--line)}
+.hubLocation small{display:block}.hubLocation strong{color:var(--green);font-size:14px}.hubWarn{color:#92501c;background:#fff2de;padding:5px 8px;border-radius:5px;margin-top:4px}
+.hubChange{width:100%;justify-content:space-between;font-size:13px;padding:7px}.hubChange small{flex:none}
+#hubRows{max-height:55vh;overflow:auto;margin-top:10px}
+@media(max-width:1040px){.hubColumns,.hubHero{grid-template-columns:1fr}.hubScore{padding:12px 0 0;border-left:0;border-top:1px solid var(--line)}}
+
+.pendingNotes{margin-top:14px;padding:13px 18px;border:1px solid #f1dfc7;background:#fff9ee;border-radius:13px;color:#805220;font-size:13px}
+.pendingNotes button{display:block;text-align:left;white-space:normal;padding:5px 0;line-height:1.7}
+.pendingNotes button:hover{text-decoration:underline;background:transparent}.pendingNotes small{color:#96652a}

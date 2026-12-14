@@ -279,7 +279,7 @@ class Catalog:
             if view=="overview":
                 data["overview"]=self.overview(db,roots,d.get("path",""),cache,bool(d.get("focused")))
                 return data
-            if view in ("map","timeline","trash","auto"):
+            if view in ("map","timeline","trash","auto","projects"):
                 return data
             join=" LEFT JOIN cat_groups g ON g.sha=c.sha"
             filters, args = [], []

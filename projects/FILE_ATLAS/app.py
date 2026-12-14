@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from atlas_index import Index
 from catalog import Catalog
+from projects import Projects
 import atlas_actions as actions
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +67,7 @@ class Library:
         self.index = Index(str(self.folder / "index.db"))
         self.catalog = Catalog(self.index)
         self.catalog.sync()
+        self.projects = Projects(self.catalog)
         self.lock = threading.Lock()
         self.busy = ""
         self.version = 1
@@ -178,6 +180,10 @@ class Library:
             return dict(catalog=self.catalog.rev, scanning=self.scanning, stopping=self.cancel.is_set() and self.scanning,
                         progress=progress, busy=self.busy, last=self.last, version=self.version, error=self.error,
                         result=self.result, paused=self.paused)
+        if op == "projects":
+            return self.projects.get(d)
+        if op == "launch":
+            return self.projects.launch(self,d)
         if op == "page":
             return self.catalog.page(d,self.stars)
         if op == "graph":
@@ -349,6 +355,7 @@ def serve(lib, browser=True, handle=None):
                 return self.respond(b"", status=204)
             files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                      "/map.js": ("map.js", "text/javascript"), "/map.css": ("map.css", "text/css"),
+                     "/projects.js": ("projects.js", "text/javascript"), "/projects.css": ("projects.css","text/css"),
                      "/style.css": ("style.css", "text/css")}
             if self.headers.get("Host") != host or self.path not in files:
                 return self.respond({}, status=404)

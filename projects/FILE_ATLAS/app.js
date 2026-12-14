@@ -25,8 +25,8 @@ function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+
 document.querySelectorAll('[data-i]').forEach(x=>x.insertAdjacentHTML('afterbegin',icon(x.dataset.i)));
 const token=location.hash.slice(1);
 const kinds={folder:'文件夹',document:'文档',image:'图片',code:'代码',video:'视频',audio:'音频',archive:'压缩包',other:'其他'};
-glyphs.overview=glyphs.all;glyphs.auto=glyphs.processed;
-const views={overview:'全局总览',auto:'自动整理',all:'全部文件',map:'分类图谱',new:'等待校验',star:'我的收藏',ai:'AI 线索',duplicate:'重复组',processed:'手动处理',timeline:'变化时间线',trash:'回收区'};
+glyphs.projects='M3 6h7l2 2h9v12H3zM7 4h12v2M8 13h8M8 16h5';glyphs.overview=glyphs.all;glyphs.auto=glyphs.processed;
+const views={overview:'全局总览',projects:'项目中心',auto:'自动整理',all:'全部文件',map:'分类图谱',new:'等待校验',star:'我的收藏',ai:'AI 线索',duplicate:'重复组',processed:'手动处理',timeline:'变化时间线',trash:'回收区'};
 const acts={organize:'归类复制',backup:'备份',zip:'压缩',dedupe:'去重',trash:'移入回收区',mark:'标记已处理'};
 const labels={...acts,new:'新发现',changed:'有变化',missing:'已移出',restored:'已恢复',processed:'已处理',modified:'已修改'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -36,7 +36,7 @@ const clock=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false});
 const nameOf=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 const btn=(cmd,label,arg='',cls='outline')=>'<button class="'+cls+'" data-cmd="'+cmd+'" data-arg="'+esc(arg)+'">'+label+'</button>';
 const tags=x=>[...new Set([...(x.ai?['AI 线索']:[]),...(x.duplicate?['重复']:[]),...x.tags])].map(t=>btn('tag',esc(t),t,'tag '+(t==='AI 线索'?'purple':t==='重复'?'amber':''))).join('');
-let roots=[],stars=[],view='overview',root=0,page=0,selected=new Set(),sliced=[],status={},version=-1,events=[],trash=[],timer,serial=0,dialogIds=[],query='';
+let roots=[],stars=[],view='projects',root=0,page=0,selected=new Set(),sliced=[],status={},version=-1,events=[],trash=[],timer,serial=0,dialogIds=[],query='';
 el('kind').innerHTML='<option value="">所有类型</option>'+Object.entries(kinds).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
 async function api(op,data={}){
  const res=await fetch('/api',{method:'POST',headers:{'X-Atlas':token,'Content-Type':'application/json'},body:JSON.stringify({op,...data})});
@@ -104,6 +104,7 @@ async function refresh(){
 }
 function setView(v,id=0,tag=''){
  clearTimeout(pending);
+ if(v==='projects')projectHub.reset();
  if(v==='map')atlasMap.reset(tag);
  window.scrollTo(0,0);
  if(v==='overview'){path='';navTrail=[];focused=false}
@@ -122,13 +123,17 @@ function draw(){
  el('roots').innerHTML=roots.map(r=>btn('root',icon('folder')+'<span title="'+esc(r.path)+'">'+esc(nameOf(r.path))+'</span>',r.id,root===r.id?'on':'')).join('')||'<small>尚未添加</small>';
  const r=roots.find(x=>x.id===root);
  el('title').textContent=r?nameOf(r.path):scope||views[view];
- const special=['timeline','trash','overview','auto'].includes(view);
+ const special=['timeline','trash','overview','auto','projects'].includes(view);
  el('tools').hidden=special;el('counts').hidden=special;el('manage').hidden=!roots.length;
  el('counts').innerHTML=[['all','已收录'],['auto','自动归类'],['ai','AI 线索'],['duplicate','重复组']].map(([k,v])=>btn('view','<i>'+icon(k)+'</i><div>'+v+'<strong>'+counts(k).toLocaleString()+'</strong></div>',k,'card '+k)).join('');
  const c=el('content');el('pagination').innerHTML='';
  el('q').disabled=['timeline','trash'].includes(view);
  el('q').placeholder=view==='map'?'搜索标签或工程名…':'搜索文件名、标签或正文…';
- el('atlasMap').hidden=view!=='map';c.hidden=view==='map';
+ el('atlasMap').hidden=view!=='map';c.hidden=view==='map';c.classList.toggle('isHub',view==='projects');
+ if(view==='projects'){
+  el('q').placeholder='搜索项目、型号、功能或配套工具…';
+  projectHub.show(dataPage.rev).catch(fail);return
+ }
  if(view==='map'){
   el('tools').hidden=el('counts').hidden=true;
   atlasMap.show(dataPage.rev,dataPage.counts.files).catch(fail);
@@ -183,6 +188,7 @@ function processBox(ids,method=''){
 }
 async function execute(cmd,arg){
  const id=Number(arg);
+ if(cmd.startsWith('hub-')){await projectHub.act(cmd.slice(4),arg);return}
  if(cmd==='focusMode'){focused=!focused;await refresh()}
  if(cmd==='dir'||cmd==='level'){
   window.scrollTo(0,0);
@@ -238,7 +244,7 @@ document.addEventListener('change',e=>{
  else if(x.tagName==='SELECT'&&!el('modal').open){page=0;selected.clear();refresh().catch(fail)}
 });
 let pending;
-el('q').oninput=e=>{clearTimeout(pending);if(view==='map'){atlasMap.search(e.target.value);return}if(['overview','auto'].includes(view)){view='all';root=0;scope=''}query=e.target.value.trim();page=0;selected.clear();pending=setTimeout(()=>refresh().catch(fail),240)};
+el('q').oninput=e=>{clearTimeout(pending);if(view==='projects'){projectHub.search(e.target.value);return}if(view==='map'){atlasMap.search(e.target.value);return}if(['overview','auto'].includes(view)){view='all';root=0;scope=''}query=e.target.value.trim();page=0;selected.clear();pending=setTimeout(()=>refresh().catch(fail),240)};
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();el('q').focus()}};
 function duration(sec){
  sec=Math.max(0,Math.round(sec));
@@ -289,7 +295,7 @@ async function poll(){
   el('scan').disabled=!!status.busy;
   showProgress();
   if(version!==status.version&&!refreshing){
-   if(status.catalog!==undefined&&dataPage.rev===status.catalog&&['map','overview'].includes(view)&&roots.length){version=status.version;return}
+   if(status.catalog!==undefined&&dataPage.rev===status.catalog&&['map','overview','projects'].includes(view)&&roots.length){version=status.version;return}
    const requested=status.version;
    refreshing=true;
    refresh().then(ok=>{if(ok)version=requested}).catch(fail).finally(()=>refreshing=false)
