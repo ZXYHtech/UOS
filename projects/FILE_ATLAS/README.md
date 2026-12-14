@@ -18,6 +18,12 @@
 4. 点击重复文件的详情，指定保留哪一份，确认后其他相同文件移入原父目录下的 .atlas-trash。回收区可恢复，不覆盖新文件。本版没有永久删除，回收不会释放磁盘空间。不要移动、改名或清掉父目录和回收记录。重新启用原监测目录可找回记录。
 5. 变化时间线按发现时间回溯。首次发现不等于实际创建时间。历史记录保留文件信息和摘要，不保存全部旧版本。停止监测不会清除历史。数据保存在用户目录 .file-atlas，Windows 优先 LOCALAPPDATA。索引含正文且未单独加密，注意本机账户权限。
 
+## 分类图谱
+
+在侧栏选择「分类图谱」，输入标签名（如采购、嵌入式、PCB、PDF）搜索，或在列表和详情中直接点击标签。点击标签进入有关工程，选中工程后可切换「查看完整工程」和「只看标签命中」。在「工程目录」模式下也可直接搜索目录路径。子目录点击进入，文件按类型展开，点击文件打开详情。面包屑支持逐级回退。拖动空白处平移、滚轮缩放，可切换全屏、适应画布或分页浏览。
+
+图谱只组织已索引的文件，不会移动原件。按最近的工程标记（例如 package.json、pyproject.toml、.ioc、.PrjPcb、.kicad_pro）划分工程；未检测到标记时以监测目录的一级子目录归组，直属文件单独归在根目录。标签由扩展名、文件名、已提取文本、识别结果等本地规则决定，可能漏标或误标。旧数据库首次启动会利用缓存正文补标。
+
 ## UOS 工程验收
 
-从 UOS 根目录执行 `python3 -B pilot/verify_project.py projects/FILE_ATLAS --min-tests 23`（需 Node.js 做语法检查）。也可在此目录执行 `python3 -B -m unittest discover`。仅在可信代码上运行。见 ACCEPTANCE.md 和 VERIFIED.json。测试仅用临时目录；本次 macOS 实测不代表另两平台已通过。
+从 UOS 根目录执行 `python3 -B pilot/verify_project.py projects/FILE_ATLAS --min-tests 25`（需 Node.js 做语法检查）。也可在此目录执行 `python3 -B -m unittest discover`。仅在可信代码上运行。见 ACCEPTANCE.md 和 VERIFIED.json。测试仅用临时目录；本次 macOS 实测不代表另两平台已通过。

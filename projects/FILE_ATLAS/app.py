@@ -242,6 +242,7 @@ def serve(lib, browser=True):
             if self.path == "/favicon.ico":
                 return self.respond(b"", status=204)
             files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                     "/map.js": ("map.js", "text/javascript"), "/map.css": ("map.css", "text/css"),
                      "/style.css": ("style.css", "text/css")}
             if self.headers.get("Host") != host or self.path not in files:
                 return self.respond({}, status=404)

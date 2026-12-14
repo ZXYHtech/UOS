@@ -5,6 +5,17 @@ from pathlib import Path
 from atlas_analyze import analyze, LIMIT
 
 class AnalyzeTests(unittest.TestCase):
+    def test_project_formats_and_topics(self):
+        with tempfile.TemporaryDirectory() as d:
+            for filename, expected in [('控制器.PcbDoc', '电路设计'), ('外壳.step', '机械设计'),
+                                       ('main.hex', '嵌入式'), ('BOM_2026.xlsx', '物料清单')]:
+                p = Path(d) / filename
+                p.touch()
+                self.assertIn(expected, analyze(p)['tags'])
+            p = Path(d) / "记录.md"
+            p.write_text("供应商交付 STM32F103 入库 测试报告", encoding="utf8")
+            self.assertTrue({'采购', '嵌入式', '仓储', '报告', '测试验证'} <= set(analyze(p)['tags']))
+
     def test_text_and_bound(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / 'hello.py'

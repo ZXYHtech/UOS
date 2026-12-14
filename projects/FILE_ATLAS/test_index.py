@@ -17,6 +17,21 @@ def fake_analyze(path):
 
 
 class IndexTests(unittest.TestCase):
+    def test_upgrade_existing_tags_without_rescan(self):
+        self.write("老档案.md", "采购 STM32")
+        self.index.scan()
+        old, = self.index.files()
+        self.index.mark(old["id"], "processed", "mark")
+        with self.index._connect() as db:
+            db.execute("UPDATE files SET tags='[\"文档\"]'")
+            db.execute("PRAGMA user_version = 0")
+        with patch.object(atlas_index, "analyze", side_effect=AssertionError):
+            upgraded = Index(self.database)
+            file, = upgraded.search("嵌入式 采购")
+            self.assertEqual(file["status"], "processed")
+            self.assertEqual(file["first_seen"], old["first_seen"])
+            self.assertEqual(len(upgraded.events()), 2)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

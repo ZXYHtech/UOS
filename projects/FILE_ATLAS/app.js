@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),el=id=>document.getElementById(id);
 const glyphs={
+ map:'M3 4h6v5H3zM15 2h6v5h-6zM15 16h6v5h-6zM9 6h3v12h3M12 5h3',
  plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18 18 6',
  all:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  box:'M3 5h18v4H3zM5 9v11h14V9M10 13h4', new:'M5 4h14l3 11v5H2v-5zM3 14h5l2 3h4l2-3h5',
@@ -24,7 +25,7 @@ function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+
 document.querySelectorAll('[data-i]').forEach(x=>x.insertAdjacentHTML('afterbegin',icon(x.dataset.i)));
 const token=location.hash.slice(1);
 const kinds={folder:'文件夹',document:'文档',image:'图片',code:'代码',video:'视频',audio:'音频',archive:'压缩包',other:'其他'};
-const views={all:'全部文件',new:'待处理',star:'我的收藏',ai:'AI 线索',duplicate:'重复文件',processed:'已处理',timeline:'变化时间线',trash:'回收区'};
+const views={all:'全部文件',map:'分类图谱',new:'待处理',star:'我的收藏',ai:'AI 线索',duplicate:'重复文件',processed:'已处理',timeline:'变化时间线',trash:'回收区'};
 const acts={organize:'归类复制',backup:'备份',zip:'压缩',dedupe:'去重',trash:'移入回收区',mark:'标记已处理'};
 const labels={...acts,new:'新发现',changed:'有变化',missing:'已移出',restored:'已恢复',processed:'已处理',modified:'已修改'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -33,7 +34,7 @@ const date=t=>new Date(t*1000).toLocaleString('zh-CN',{year:'numeric',month:'2-d
 const clock=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false});
 const nameOf=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 const btn=(cmd,label,arg='',cls='outline')=>'<button class="'+cls+'" data-cmd="'+cmd+'" data-arg="'+esc(arg)+'">'+label+'</button>';
-const tags=x=>x.tags.map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+(x.ai?'<span class="tag purple">AI 线索</span>':'')+(x.duplicate?'<span class="tag amber">重复</span>':'');
+const tags=x=>[...new Set([...(x.ai?['AI 线索']:[]),...(x.duplicate?['重复']:[]),...x.tags])].map(t=>btn('tag',esc(t),t,'tag '+(t==='AI 线索'?'purple':t==='重复'?'amber':''))).join('');
 let all=[],roots=[],stars=[],view='all',root=0,page=0,selected=new Set(),sliced=[],showing=[],status={},version=-1,events=[],trash=[],timer,serial=0,dialogIds=[],query='',match=null;
 el('kind').innerHTML='<option value="">所有类型</option>'+Object.entries(kinds).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
 async function api(op,data={}){
@@ -54,7 +55,8 @@ async function refresh(){
  if(view==='timeline')events=extra;if(view==='trash')trash=extra;
  draw()
 }
-function setView(v,id=0){
+function setView(v,id=0,tag=''){
+ if(v==='map')atlasMap.reset(tag);
  view=v;root=id;page=0;selected.clear();query='';el('q').value='';el('kind').value='';el('period').value='0';refresh().catch(fail)
 }
 function belongs(x,k){
@@ -76,6 +78,13 @@ function draw(){
  el('counts').innerHTML=[['all','已收录'],['new','待处理'],['ai','AI 线索'],['duplicate','重复文件']].map(([k,v])=>btn('view','<i>'+icon(k)+'</i><div>'+v+'<strong>'+counts(k).toLocaleString()+'</strong></div>',k,'card '+k)).join('');
  const c=el('content');el('pagination').innerHTML='';
  el('q').disabled=special;
+ el('q').placeholder=view==='map'?'搜索标签或工程名…':'搜索文件名、标签或正文…';
+ el('atlasMap').hidden=view!=='map';c.hidden=view==='map';
+ if(view==='map'){
+  el('tools').hidden=el('counts').hidden=true;
+  atlasMap.show(rows.filter(x=>x.status!=='missing'),roots);
+  return;
+ }
  if(special){
  if(view==='timeline')el('pagination').innerHTML=(page?btn('newer','较新记录'):'')+'第 '+(page+1)+' 页'+(events.length===200?btn('older','更早记录'):'');
  let a=view==='timeline'?events:trash;
@@ -124,6 +133,7 @@ function processBox(ids,method=''){
 }
 async function execute(cmd,arg){
  const id=Number(arg);
+ if(cmd==='tag'){closeModal();setView('map',0,arg)}
  if(cmd==='older'||cmd==='newer'){page+=cmd==='older'?1:-1;await refresh()}
  if(cmd==='view')setView(arg);
  if(cmd==='root')setView('all',id);
@@ -161,7 +171,7 @@ document.addEventListener('change',e=>{
  else if(x.tagName==='SELECT'){page=0;draw()}
 });
 let pending;
-el('q').oninput=e=>{query=e.target.value.trim();page=0;clearTimeout(pending);pending=setTimeout(()=>refresh().catch(fail),240)};
+el('q').oninput=e=>{clearTimeout(pending);if(view==='map'){atlasMap.search(e.target.value);return}query=e.target.value.trim();page=0;pending=setTimeout(()=>refresh().catch(fail),240)};
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();el('q').focus()}};
 async function poll(){
  status=await api('status');

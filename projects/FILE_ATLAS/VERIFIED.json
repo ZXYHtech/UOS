@@ -5,10 +5,14 @@
     {
       "check": "unittest",
       "passed": true,
-      "tests": 23
+      "tests": 25
     },
     {
       "check": "app.js",
+      "passed": true
+    },
+    {
+      "check": "map.js",
       "passed": true
     }
   ],
@@ -16,40 +20,44 @@
   "sha256": {
     "FileAtlas.bat": "9da64b7a3eff8498183a83b1e9de46b1629676618ebe39c5a36683121c11c88a",
     "Vision.swift": "936c4bc799cbe7982be2d8eb0fdeae74ab521eb183f0e5d288b64d26f491d3ee",
-    "app.js": "2ca9a50d81d89b6859ea66ff4263fb173f852814ef3c593dd0494624a6e5152c",
-    "app.py": "00d9c19b052b0bda22bc0f046e428088936fab01ead686a23a5a6a819ac51435",
+    "app.js": "51c48b086b41ed8ddcfd894bf0a4b89a773c66511c2c8b18721160cd1210d7be",
+    "app.py": "adf6f6abe939b701fd4af05cbd2173b08445d3f19eab61c8e5db9eb0d7677ae4",
     "atlas_actions.py": "b08c4bb560562d58675555e249fbcd415065e7b0f4f776c6361ba92899c6a272",
-    "atlas_analyze.py": "7a985a9968ad120bb1ec758ea1d22bde209a5fda638525b9a3e8b2d479acc2bd",
-    "atlas_index.py": "bb739a08a915a19705b1dc2624f2b956747fbe74c7dbb18633b9ad0d77b14cd0",
-    "index.html": "e699872b3f2ed50c62e9720b5c3f52b57a2b187930decfeb61ece6e18f428c8d",
+    "atlas_analyze.py": "94e0b6d3b7504b72277d93b282a08f03c3bf89b6a866d165be4d2eb06f45a781",
+    "atlas_index.py": "29fac009f633dd4af1ac269f5d4ab6ff4676270653564e46313b0e685e5b42aa",
+    "index.html": "6ec4f2d3091b8f0fbbb70b5348efd04da349c20bfb8f975a97348fc66402d337",
+    "map.css": "5f89f3ba5dd9261574c4f5f09d1138c78b840034d905f2a45f4f8ba9990622ec",
+    "map.js": "27cc2c4e0c6a149e991f39d314bcbbdeae69c11d0b88f920614c18589cb14d18",
     "start.sh": "c0a36e19eaab229f8fb2a1902bacd9666fcbbe9edfbe808f3ff1c38894430b55",
     "style.css": "07a4261f52ceabc88f4e991d88e970cda91c6a71c11d9d6178e83fbd2a357902",
     "test_actions.py": "6a8ff1453252727020b0b249afed3f683c3cb48f29fa6ec5b3a75834bb1ff13e",
-    "test_analyze.py": "4340f2721c3d6c4f4973f6054d089d5f1503aacf0100269b3f35b1f530a4176c",
+    "test_analyze.py": "136efc1679dcaefa7df4072aee0c18cbdf0baf0ed02ae11202a3c93754e210a8",
     "test_app.py": "f253f4c1864cf28f5af002c137f9de855dc73979ba2f2a1aabf948eb9fcbad50",
-    "test_index.py": "b296cbaa2ab2d319dcb7a21f41581011e875b73fe084c1f8f15ef3df551c10ee",
+    "test_index.py": "c4d5aff0f4c5fa4ac745b28554d272942fd89fca3ba4f65a52dcc66912d52fe7",
     "启动文件图谱.command": "c0a36e19eaab229f8fb2a1902bacd9666fcbbe9edfbe808f3ff1c38894430b55"
   },
-  "elapsed": 2.42,
+  "elapsed": 2.5,
   "verification_model_calls": 0,
   "verification_tokens": 0,
   "development_tokens": null,
   "uos": "isolated local kernel / FILE_ATLAS",
-  "roles": {
-    "index": "gpt-6.2-sol",
-    "analysis": "gpt-6.1-terra",
-    "actions": "gpt-6.2-astra",
-    "acceptance_design": "Codex desktop separate task",
-    "integration": "Codex desktop primary"
-  },
   "manual": [
     "macOS Chrome added synthetic folder and displayed six entries, two identical files and one AI hint",
-    "macOS Vision recognized Chinese and English in a screenshot and identified document and screenshot"
+    "macOS Vision recognized Chinese and English in a screenshot and identified document and screenshot",
+    "macOS Chrome synthetic sample: category map, search 采购 across 3 locations, navigate 采集板 / 源码 / main.c into detail"
   ],
   "not_verified": [
     "Windows runtime",
     "Linux runtime",
     "network packet audit",
     "full manual matrix"
-  ]
+  ],
+  "initial_release_roles": {
+    "index": "gpt-6.2-sol",
+    "analysis": "gpt-6.1-terra",
+    "actions": "gpt-6.2-astra",
+    "acceptance_design": "Codex desktop separate task",
+    "integration": "Codex desktop primary"
+  },
+  "map_update": "Codex desktop primary"
 }

@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from atlas_analyze import analyze
+from atlas_analyze import analyze, content_tags
 
 
 _KINDS = {"folder", "image", "code", "document", "archive", "audio", "video", "other"}
@@ -78,6 +78,12 @@ class Index:
                     snapshot TEXT NOT NULL
                 );
             """)
+            # Reuse saved extracts, preserving the user's review state and timeline.
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                for row in db.execute("SELECT id,name,tags,text FROM files WHERE kind != 'folder' ORDER BY id"):
+                    tags = list(dict.fromkeys(json.loads(row["tags"]) + content_tags(row["name"], row["text"])))
+                    db.execute("UPDATE files SET tags=? WHERE id=?", (json.dumps(tags, ensure_ascii=False), row["id"]))
+                db.execute("PRAGMA user_version = 1")
 
     @contextmanager
     def _connect(self):

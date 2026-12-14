@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>文件图谱 · File Atlas</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
+<link rel="stylesheet" href="/map.css">
+<script src="/map.js" defer></script>
 <aside>
 <div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" fill="none"><rect width="40" height="40" rx="12" fill="#226758"/><path d="M8 13L20 7 32 13 20 20Z" fill="#ebffb2"/><path d="M8 19L20 26 32 19M8 25L20 32 32 25" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg><div>文件图谱<small>FILE ATLAS</small></div></div>
 <div class="label">工作区</div><nav id="nav"></nav>
@@ -15,6 +17,7 @@
 <section id="counts"></section>
 <section class="tools" id="tools"><select id="kind" aria-label="文件类型"></select><select id="period" aria-label="发现时间"><option value="0">全部时间</option><option value="1">今天发现</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select><select id="order" aria-label="排序"><option value="updated">最近变化</option><option value="first_seen">发现时间</option><option value="mtime">修改时间</option><option value="size">文件大小</option><option value="name">名称排序</option></select><span class="sp"></span><button class="outline" id="batch" data-cmd="process" data-i="box" disabled>处理文件</button></section>
 <div id="message" role="status"></div>
+<section id="atlasMap" hidden></section>
 <div id="content"></div><div id="pagination"></div>
 </div></main>
 <dialog id="modal"><div class="dialoghead"><h2></h2><button data-cmd="close" data-i="close" aria-label="关闭"></button></div><div id="body"></div><div id="error" role="alert"></div></dialog>
