@@ -1,0 +1,23 @@
+{
+  "goal": "为小型电子仓库写一张中文收货操作卡，150字以内，可直接打印张贴。",
+  "criteria": [
+    "必须先核对采购单、料号和数量，再办理入库。",
+    "数量不符时先隔离并通知采购，不得直接入库。"
+  ],
+  "required": [
+    "采购单",
+    "料号",
+    "数量",
+    "隔离",
+    "通知采购"
+  ],
+  "mode": "review",
+  "threshold": 90,
+  "min_tier": 2,
+  "review_tier": 3,
+  "max_calls": 1,
+  "max_reviews": 3,
+  "interval": 2,
+  "timeout": 300,
+  "max_chars": 150
+}
