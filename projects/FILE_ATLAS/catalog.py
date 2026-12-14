@@ -42,6 +42,49 @@ def classify(name, kind, tags, ai, parts):
     return "其他文件"
 
 
+def owner(path):
+    p=Path(path)
+    for a in reversed(p.parents):
+        n=a.name.lower()
+        if n.startswith(".venv") or n in ("venv","node_modules","site-packages","vendor","third_party","drivers","middlewares") or n.endswith((".app",".framework")):
+            return str(a),"项目依赖"
+    for a in p.parents:
+        if re.search(r"备份|backup|^old$|^archive$",a.name,re.I):
+            return str(a),"疑似备份"
+    return str(p.parent),"普通目录"
+
+
+def compare_dirs(db,sha):
+    paths=[r[0] for r in db.execute("SELECT path FROM catalog WHERE sha=? AND sha!='' ORDER BY path LIMIT 61",(sha,))]
+    if len(paths)>60:
+        return dict(note="超过 60 份，按文件路径查看。批量去重仍会检查依赖目录。",dirs=[])
+    groups={}
+    for path in paths:
+        base,kind=owner(path)
+        groups[base]=kind
+    result=[]
+    reference=None
+    for base,kind in groups.items():
+        prefix=os.path.join(base,"")
+        rows=db.execute("SELECT path,sha FROM catalog WHERE path>=? AND path<? AND kind!='folder'",
+                        (prefix,prefix[:-1]+chr(ord(prefix[-1])+1)))
+        files={p[len(prefix):]:h for p,h in rows}
+        if reference is None:
+            reference=files
+        same=sum(bool(h) and reference.get(p)==h for p,h in files.items())
+        result.append(dict(path=base,kind=kind,total=len(files),same=same,
+                           different=len(files)-same,absent=len(reference)-same))
+    if "项目依赖" in groups.values():
+        note="涉及项目运行或编译依赖，建议保留。已禁用跨环境去重。"
+    elif len(groups)<2:
+        note="同一目录内的副本，无法据此判断整目录重复。"
+    elif all(not d["different"] and not d["absent"] for d in result):
+        note="已索引文件的相对路径与内容一致。仍需核对未索引项、链接与实际用途。"
+    else:
+        note="目录内容有差异，不能按整目录重复清理。"
+    return dict(note=note,dirs=result)
+
+
 class Catalog:
     def __init__(self, index):
         self.index = index
@@ -328,6 +371,8 @@ class Catalog:
             page=max(0,min(int(d.get("page",0)),(total-1)//60))
             ids=[r[0] for r in db.execute("SELECT c.id FROM catalog c"+(join if view=="duplicate" else "")+
                     where+" ORDER BY "+order+" LIMIT 60 OFFSET ?",args+[page*60])]
+            if d.get("sha"):
+                data["comparison"]=compare_dirs(db,d["sha"])
             data.update(rows=self.items(db,ids),total=total,page=page)
             return data
 
@@ -337,7 +382,7 @@ class Catalog:
         for i in ids:
             row=db.execute("""SELECT c.*,g.n FROM catalog c LEFT JOIN cat_groups g ON c.sha=g.sha WHERE c.id=?""",(i,)).fetchone()
             if row:
-                result.append(dict(row,sha256=row["sha"],tags=json.loads(row["tags"]),duplicate=bool(row["n"]),
+                result.append(dict(row,protected=owner(row["path"])[1]=="项目依赖",sha256=row["sha"],tags=json.loads(row["tags"]),duplicate=bool(row["n"]),
                                    status="processed" if row["manual"] else "new"))
         return result
 

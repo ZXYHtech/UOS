@@ -139,6 +139,17 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.page("all",parent=row["path"],focused=True)["total"],1)
         self.assertEqual(self.page("all")["counts"]["files"],4)
 
+    def test_dependency_comparison(self):
+        self.write("one/.venv/lib/core")
+        self.write("two/.venv-build/lib/core")
+        self.write("two/.venv-build/extra","extra")
+        self.scan()
+        row,=self.page("duplicate")["rows"]
+        group=self.page("all",sha=row["sha256"])
+        self.assertEqual(group["comparison"]["dirs"][1]["different"],1)
+        with self.assertRaisesRegex(ValueError,"依赖"):
+            self.lib.call(dict(op="process",method="dedupe",confirm=True,ids=[x["id"] for x in group["rows"]]))
+
     def test_storage_limit(self):
         self.write("a.txt")
         self.scan()

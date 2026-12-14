@@ -152,7 +152,9 @@ function draw(){
  else if(view==='new'&&!sliced.length&&!query)c.innerHTML=blank('processed','当前没有等待校验的文件','新文件会在下次扫描时自动归类。',btn('view','查看自动整理','auto'));
  else if(!sliced.length)c.innerHTML=blank('search',status.busy?'正在建立索引…':'没有匹配的文件','可以切换分类、调整筛选，或等待下一次扫描。',btn('view','查看全部','all'));
  else {
- c.innerHTML='<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="'+(view==='duplicate'?'group':'detail')+'" data-arg="'+(view==='duplicate'?x.sha256:x.id)+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+(view==='duplicate'?'['+num(x.n)+' 份] ':'')+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+(x.bucket?btn('bucket',esc(x.bucket),x.bucket,'tag filed'):'')+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(!x.sha256&&x.kind!=='folder'&&x.status==='new'?'待校验':x.status==='new'?(x.kind==='folder'?'已收录':'已归类'):x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
+ const cmp=dataPage.comparison;
+ const panel=cmp?'<section class="dirCompare"><h3>所属目录对比</h3><p>'+esc(cmp.note)+'</p>'+cmp.dirs.map((d,i)=>'<button data-cmd="owner" data-arg="'+esc(d.path)+'"><b>'+esc(d.kind)+' · '+esc(nameOf(d.path))+'</b>　'+num(d.total)+' 个文件　'+(i?'与首目录相同 '+num(d.same)+' 项，独有或变化 '+num(d.different)+' 项':'对比基准')+'<small>'+esc(d.path)+'</small></button>').join('')+'<small>按索引中的相对路径和 SHA-256 比对，点击可查看目录。</small></section>':'';
+ c.innerHTML=panel+'<table><thead><tr><th><input type="checkbox" id="checkAll" aria-label="全选当前页"></th><th>文件名称</th><th>标签</th><th>大小</th><th>首次发现</th><th>状态</th><th></th></tr></thead><tbody>'+sliced.map(x=>'<tr data-id="'+x.id+'"><td><input aria-label="选择 '+esc(x.name)+'" type="checkbox" data-check="'+x.id+'" '+(selected.has(x.id)?'checked':'')+'></td><td><button class="filename" data-cmd="'+(view==='duplicate'?'group':'detail')+'" data-arg="'+(view==='duplicate'?x.sha256:x.id)+'">'+badge(x)+'<div class="cut" title="'+esc(x.path)+'">'+(view==='duplicate'?'['+num(x.n)+' 份] ':'')+esc(x.name)+'<small>'+esc(x.path)+'</small></div></button></td><td><div class="tags">'+(x.bucket?btn('bucket',esc(x.bucket),x.bucket,'tag filed'):'')+tags(x)+'</div></td><td>'+(x.kind==='folder'?'—':size(x.size))+'</td><td>'+date(x.first_seen).slice(5)+'</td><td><span class="state '+x.status+'">'+(!x.sha256&&x.kind!=='folder'&&x.status==='new'?'待校验':x.status==='new'?(x.kind==='folder'?'已收录':'已归类'):x.status==='missing'?'已移出':'已处理')+'</span></td><td>'+btn('star',icon('star'),x.id,stars.includes(x.id)?'fav active':'fav')+'</td></tr>').join('')+'</tbody></table>';
  el('pagination').innerHTML='<span>共 '+num(dataPage.total)+' 项</span>'+(pages>1?btn('prev','‹')+(page+1)+' / '+pages+btn('next','›'):'')
  }
  selection()
@@ -173,7 +175,7 @@ async function detail(id){
  (x.image?'<img alt="本地预览" src="'+x.image+'">':'')+
  (!x.sha256&&x.kind!=='folder'&&x.status!=='missing'?'<p>已收录文件名，正文和校验值等待扫描。</p>':'')+
  (x.text?'<pre>'+esc(x.text)+'</pre>':'<p>'+esc(x.summary)+'</p>')+
- (copies.length?'<h3>内容相同的文件</h3>'+copies.map(y=>'<p class="path">'+esc(y.path)+'</p>').join('')+(x.group_size>51?btn('group','查看全部 '+num(x.group_size)+' 份',x.sha256):btn('duplicates','保留当前文件，预览去重',x.id)):'')+
+ (copies.length?'<h3>内容相同的文件</h3>'+copies.map(y=>'<p class="path">'+esc(y.path)+'</p>').join('')+btn('group','对比所属目录',x.sha256)+(x.group_size>51?'':btn('duplicates','保留当前文件，预览去重',x.id)):'')+
  '<div class="end">'+btn('copy','复制路径',x.id)+(x.status==='missing'?'':(x.kind==='folder'?'':btn('open','用默认应用打开',x.id))+btn('process','处理',x.id,'primary'))+'</div>');
 }
 function processBox(ids,method=''){
@@ -189,6 +191,7 @@ function processBox(ids,method=''){
 async function execute(cmd,arg){
  const id=Number(arg);
  if(cmd.startsWith('hub-')){await projectHub.act(cmd.slice(4),arg);return}
+ if(cmd==='owner'){view='overview';path=arg;focused=false;navTrail=[''];sha=scope=query='';el('q').value='';selected.clear();await refresh();return}
  if(cmd==='focusMode'){focused=!focused;await refresh()}
  if(cmd==='dir'||cmd==='level'){
   window.scrollTo(0,0);
@@ -227,6 +230,7 @@ async function execute(cmd,arg){
   const a=inventory.get(id),others=await api('items',{ids:a.copies.map(x=>x.id)});
   for(const item of others)inventory.set(item.id,item);
   if(others.length!==a.copies.length||others.some(x=>x.sha256!==a.sha256))throw Error('重复组已变化，请重新打开');
+  if(others.some(x=>x.protected))throw Error('涉及项目依赖，请先对比所属目录');
   processBox([id,...others.map(x=>x.id)],'dedupe')
  }
  if(cmd==='method')processBox(dialogIds,arg);

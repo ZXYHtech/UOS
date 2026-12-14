@@ -15,7 +15,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from atlas_index import Index
-from catalog import Catalog
+from catalog import Catalog, owner
 from projects import Projects
 import atlas_actions as actions
 
@@ -281,6 +281,8 @@ class Library:
             destination = str(local(d["destination"])) if method in ("organize", "backup", "zip") else ""
             for item in items:
                 self.active(item)
+                if method=="dedupe" and owner(item["path"])[1]=="项目依赖":
+                    raise ValueError("包含项目依赖，已阻止去重。请在所属工程中管理环境。")
                 if d.get("expected") is not None and d["expected"].get(str(item["id"])) != item["sha256"]:
                     raise ValueError("文件已变化，请重新预览")
                 if item["kind"] != "folder" and not item["sha256"] and method != "mark":

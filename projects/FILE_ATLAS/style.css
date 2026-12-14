@@ -50,3 +50,5 @@ button.tag.filed{background:#e2f2eb;color:#176451}.state.new:before{background:#
 @media(max-width:1000px){.dirEntry{grid-template-columns:1fr 1fr}.dirEntry>span{display:none}.overview{padding:14px}.tools{flex-wrap:wrap}}
 
 #content:has(.overview){background:transparent;border:0;overflow:visible}
+
+.dirCompare{padding:16px 20px;background:#f2f8f5}.dirCompare h3,.dirCompare p{margin:4px 0 8px}.dirCompare button{display:block;width:100%;padding:8px 0;text-align:left;white-space:normal;font-size:13px;border-top:1px solid var(--line)}.dirCompare small{display:block;overflow-wrap:anywhere}
